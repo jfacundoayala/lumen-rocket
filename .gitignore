@@ -1,0 +1,21 @@
+# Rust
+target/
+**/*.rs.bk
+
+# Node
+node_modules/
+dist/
+.vercel/
+
+# Secretos (nunca al repo)
+.env
+.env.*
+!.env.example
+*.secret
+deploy/keys*.json
+
+# SO / editores
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
