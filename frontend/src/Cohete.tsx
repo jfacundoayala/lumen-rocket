@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { mult } from "./stellar";
 
 export type Vuelo = { explosion_x100: number; salida_x100: number; gano: boolean };
@@ -63,9 +63,14 @@ export function Cohete({ vuelo, salida_x100, cargado, alTerminar }: Props) {
   const altura = (x: number) => 6 + 82 * (Math.log(Math.max(x, 1)) / Math.log(tope));
   const salto = vuelo?.gano && m >= salida;
   const perdio = vuelo && !vuelo.gano && fase === "boom";
+  // Tensión: el contador late cada vez más rápido y las estrellas pasan más rápido.
+  const latido = Math.max(0.16, 0.8 / Math.sqrt(m));
+  const viento = Math.max(0.25, 2.4 / Math.sqrt(m));
+  const estilo = { "--latido": `${latido}s`, "--viento": `${viento}s` } as React.CSSProperties;
 
   return (
-    <div className={`cielo ${fase}`} aria-live="polite">
+    <div className={`cielo ${fase} ${perdio ? "perdio" : ""}`} style={estilo} aria-live="polite">
+      <div className="estrellas" />
       <div className="linea-salida" style={{ bottom: `${altura(salida)}%` }}>
         <span>tu salida {mult(salida_x100)}</span>
       </div>
