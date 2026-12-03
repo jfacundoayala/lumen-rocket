@@ -236,6 +236,8 @@ export const corta = (a: string) => `${a.slice(0, 4)}…${a.slice(-4)}`;
 
 export function duracion(segundos: number): string {
   if (segundos <= 0) return "0 s";
+  const d = Math.floor(segundos / 86400);
+  if (d > 0) return `${d} d ${Math.floor((segundos % 86400) / 3600)} h`;
   const h = Math.floor(segundos / 3600);
   const m = Math.floor((segundos % 3600) / 60);
   const s = Math.floor(segundos % 60);
