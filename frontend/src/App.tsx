@@ -1,4 +1,20 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  CircleAlert,
+  CircleHelp,
+  FlaskConical,
+  Fuel,
+  Hourglass,
+  LogOut,
+  Medal,
+  Rocket,
+  RotateCcw,
+  Shield,
+  TriangleAlert,
+  Volume2,
+  VolumeX,
+  Wallet,
+} from "lucide-react";
 import { Cohete, type Vuelo } from "./Cohete";
 import { LOGROS, PanelLogros, logrosDe, registrarVuelo } from "./Logros";
 import { guardarSonido, sonidoGuardado } from "./sonido";
@@ -45,6 +61,7 @@ const RAPIDAS = [150, 200, 300, 500, 1000, 2500];
 const VENTANA_LANZAMIENTO = 180; // ledgers (15 min)
 const VENTANA_ESCUDO = 17_280; // ledgers (24 h)
 const TOPE_BANCA_PCT = 5n;
+const EXPLOSION_MAX = 100_000;
 
 type Fase = "libre" | "cargando" | "despegando" | "volando";
 
@@ -87,6 +104,9 @@ export default function App() {
   const [hashDespegue, setHashDespegue] = useState<string>();
   // El resultado se guarda aquí mientras corre la animación.
   const pendiente = useRef<Resultado | null>(null);
+  // Vuelo de práctica: mismo sorteo que el contrato, local y sin XLM.
+  const practica = useRef(false);
+  const [practicaTexto, setPracticaTexto] = useState("");
 
   // Logros: se recalculan con el récord; los nuevos se anuncian tras cada vuelo.
   const [versionLogros, setVersionLogros] = useState(0);
@@ -236,13 +256,14 @@ export default function App() {
     setVuelo(null);
     setHashDespegue(undefined);
     setNuevosLogros([]);
+    setPracticaTexto("");
     setFase("cargando");
     try {
       const { hash } = await accion.cargar(direccion, apuesta, salida!, usarEscudo);
       setHashCarga(hash);
       localStorage.setItem(`lr:carga:${direccion}`, hash);
       setAviso(
-        `⛽ Combustible cargado${usarEscudo ? " con escudo 🛡️" : ""}. El punto de explosión ya está sorteado. Tienes 15 minutos para despegar.`,
+        `Combustible cargado${usarEscudo ? " con escudo" : ""}. El punto de explosión ya está sorteado: tienes 15 minutos para despegar.`,
       );
       await Promise.all([refrescarJugador(direccion), refrescarGlobal()]);
     } catch (e) {
@@ -276,7 +297,31 @@ export default function App() {
     }
   }
 
+  function onPractica() {
+    if (!salidaValida) return;
+    setError("");
+    setAviso("");
+    setResultado(null);
+    setPracticaTexto("");
+    const r = 1 + Math.floor(Math.random() * 1_000_000);
+    const explosion = Math.min(EXPLOSION_MAX, Math.floor(97_000_000 / r));
+    practica.current = true;
+    setVuelo({ explosion_x100: explosion, salida_x100: salida!, gano: explosion >= salida! });
+    setFase("volando");
+  }
+
   async function alTerminarVuelo() {
+    if (practica.current) {
+      practica.current = false;
+      const v = vuelo!;
+      setPracticaTexto(
+        v.gano
+          ? `Práctica: habrías ganado saltando en ${mult(v.salida_x100)}. El cohete llegó hasta ${mult(v.explosion_x100)}.`
+          : `Práctica: el cohete explotó en ${mult(v.explosion_x100)}, antes de tu salida en ${mult(v.salida_x100)}.`,
+      );
+      setFase("libre");
+      return;
+    }
     setResultado(pendiente.current);
     if (direccion && pendiente.current) {
       registrarVuelo(direccion, pendiente.current);
@@ -300,15 +345,19 @@ export default function App() {
     <div className="pagina">
       <header className="cabecera">
         <div className="marca">
-          <span className="logo">🚀</span>
+          <span className="logo">
+            <Rocket size={22} strokeWidth={2.4} />
+          </span>
           <div>
-            <h1>Lumen Rocket</h1>
+            <h1>
+              Lumen Rocket <span className="red">Testnet</span>
+            </h1>
             <p>Carga combustible, elige cuándo saltar y despega antes de que explote.</p>
           </div>
         </div>
         <div className="wallet">
           <button
-            className="boton secundario icono-sonido"
+            className="boton secundario icono"
             onClick={() => {
               guardarSonido(!sonido);
               setSonido(!sonido);
@@ -316,20 +365,28 @@ export default function App() {
             title={sonido ? "Apagar sonido" : "Activar sonido"}
             aria-label={sonido ? "Apagar sonido" : "Activar sonido"}
           >
-            {sonido ? "🔊" : "🔇"}
+            {sonido ? <Volume2 size={18} /> : <VolumeX size={18} />}
           </button>
           {direccion ? (
             <>
               <span className="chip">
-                {corta(direccion)} · {saldo === null ? "sin fondos" : `${xlm(saldo)} XLM`}
+                <span className="punto" />
+                {corta(direccion)}
+                <span className="suave">{saldo === null ? "sin fondos" : `${xlm(saldo)} XLM`}</span>
               </span>
-              <button className="boton secundario" onClick={onDesconectar} disabled={ocupado}>
-                Salir
+              <button
+                className="boton secundario icono"
+                onClick={onDesconectar}
+                disabled={ocupado}
+                title="Desconectar"
+                aria-label="Desconectar"
+              >
+                <LogOut size={17} />
               </button>
             </>
           ) : (
             <button className="boton" onClick={onConectar}>
-              Conectar wallet
+              <Wallet size={17} /> Conectar wallet
             </button>
           )}
         </div>
@@ -337,19 +394,29 @@ export default function App() {
 
       <GuiaRapida />
 
-      {!CONTRACT_ID && <div className="alerta">El contrato todavía no está configurado en este sitio.</div>}
+      {!CONTRACT_ID && (
+        <div className="alerta">
+          <TriangleAlert size={16} /> El contrato todavía no está configurado en este sitio.
+        </div>
+      )}
       {direccion && !redOk && (
         <div className="alerta">
-          Tu wallet no está en <strong>Testnet</strong>. Cambia la red en la wallet y recarga la página.
+          <TriangleAlert size={16} />
+          <span>
+            Tu wallet no está en <strong>Testnet</strong>. Cambia la red en la wallet y recarga la página.
+          </span>
         </div>
       )}
       {direccion && saldo === null && (
         <div className="alerta">
-          Tu cuenta no tiene fondos en Testnet.{" "}
-          <a href={`https://friendbot.stellar.org/?addr=${direccion}`} target="_blank" rel="noreferrer">
-            Fondéala gratis con Friendbot
-          </a>{" "}
-          y recarga la página.
+          <TriangleAlert size={16} />
+          <span>
+            Tu cuenta no tiene fondos en Testnet.{" "}
+            <a href={`https://friendbot.stellar.org/?addr=${direccion}`} target="_blank" rel="noreferrer">
+              Fondéala gratis con Friendbot
+            </a>{" "}
+            y recarga la página.
+          </span>
         </div>
       )}
 
@@ -363,132 +430,187 @@ export default function App() {
             alTerminar={alTerminarVuelo}
           />
 
-          {resultado && <ResultadoVuelo r={resultado} hashCarga={hashCarga} hashDespegue={hashDespegue} />}
-          {nuevosLogros.length > 0 && (
-            <div className="aviso logro-nuevo">
-              🏅 ¡Logro nuevo!{" "}
-              {nuevosLogros
-                .map((id) => LOGROS.find((l) => l.id === id))
-                .filter(Boolean)
-                .map((l) => `${l!.icono} ${l!.nombre}`)
-                .join(" · ")}
-            </div>
-          )}
-          {resultado && !lanzamiento && direccion && apuesta !== null && salidaValida && (
-            <button
-              className="boton repetir"
-              onClick={onCargar}
-              disabled={ocupado || !!problema}
-              title={problema || "Carga otra vez con la misma apuesta y salida"}
-            >
-              {fase === "cargando" ? "Firmando…" : `🔁 Repetir: ${xlm(apuesta)} XLM a ${mult(salida!)}${usarEscudo ? " 🛡️" : ""}`}
-            </button>
-          )}
-          {aviso && !resultado && <div className="aviso">{aviso}</div>}
-          {error && <div className="error">{error}</div>}
+          <div className="cuerpo">
+            {resultado && (
+              <ResultadoVuelo r={resultado} hashCarga={hashCarga} hashDespegue={hashDespegue}>
+                {!lanzamiento && direccion && apuesta !== null && salidaValida && (
+                  <button
+                    className="boton repetir"
+                    onClick={onCargar}
+                    disabled={ocupado || !!problema}
+                    title={problema || "Carga otra vez con la misma apuesta y salida"}
+                  >
+                    <RotateCcw size={16} />
+                    {fase === "cargando"
+                      ? "Firmando…"
+                      : `Repetir: ${xlm(apuesta)} XLM a ${mult(salida!)}${usarEscudo ? " con escudo" : ""}`}
+                  </button>
+                )}
+              </ResultadoVuelo>
+            )}
+            {nuevosLogros.length > 0 && (
+              <div className="aviso logro-nuevo">
+                <Medal size={16} />
+                <span>
+                  <strong>Logro nuevo:</strong>{" "}
+                  {nuevosLogros
+                    .map((id) => LOGROS.find((l) => l.id === id)?.nombre)
+                    .filter(Boolean)
+                    .join(" · ")}
+                </span>
+              </div>
+            )}
+            {aviso && !resultado && (
+              <div className="aviso" style={{ marginTop: 12 }}>
+                <Fuel size={16} /> <span>{aviso}</span>
+              </div>
+            )}
+            {practicaTexto && !resultado && (
+              <div className="aviso" style={{ marginTop: 12 }}>
+                <FlaskConical size={16} /> <span>{practicaTexto}</span>
+              </div>
+            )}
+            {error && (
+              <div className="error" style={{ marginTop: 12 }}>
+                <CircleAlert size={16} /> <span>{error}</span>
+              </div>
+            )}
 
-          {!lanzamiento ? (
-            <div className="controles">
-              <div className="fila">
-                <label className="campo">
-                  <span>Apuesta (XLM)</span>
+            {!lanzamiento ? (
+              <div className="controles">
+                <div className="fila">
+                  <label className="campo">
+                    Apuesta
+                    <div className="entrada">
+                      <input
+                        inputMode="decimal"
+                        value={apuestaTxt}
+                        onChange={(e) => setApuestaTxt(e.target.value)}
+                        disabled={ocupado}
+                        aria-label="Apuesta en XLM"
+                      />
+                      <span className="unidad">XLM</span>
+                    </div>
+                  </label>
+                  <label className="campo">
+                    Saltas en
+                    <div className="entrada">
+                      <input
+                        inputMode="decimal"
+                        value={salidaTxt}
+                        onChange={(e) => setSalidaTxt(e.target.value)}
+                        disabled={ocupado}
+                        aria-label="Multiplicador de salida, de 1.10 a 50"
+                      />
+                      <span className="unidad">x</span>
+                    </div>
+                  </label>
+                </div>
+                <div className="salidas">
+                  {RAPIDAS.map((s) => (
+                    <button
+                      key={s}
+                      className={`salida ${s === salida ? "activa" : ""}`}
+                      onClick={() => setSalidaTxt(String(s / 100))}
+                      disabled={ocupado}
+                    >
+                      <strong>{s / 100}x</strong>
+                      <small>{(9700 / s).toFixed(1)}%</small>
+                    </button>
+                  ))}
+                </div>
+
+                <div className="resumen">
+                  <div>
+                    <span>Si llega</span>
+                    <strong className="ok">
+                      {salidaValida && apuesta !== null ? `${xlm((apuesta * BigInt(salida!)) / 100n)} XLM` : "—"}
+                    </strong>
+                  </div>
+                  <div>
+                    <span>Chance</span>
+                    <strong>{salidaValida ? `${(9700 / salida!).toFixed(1)}%` : "—"}</strong>
+                  </div>
+                  <div>
+                    <span>Máximo</span>
+                    <strong>{maximo !== undefined ? `${xlm(maximo, 0)} XLM` : "—"}</strong>
+                  </div>
+                </div>
+
+                <label className={`escudo ${escudoListo ? "" : "gastado"}`}>
+                  <Shield size={20} className="icono-escudo" />
+                  <span>
+                    <strong>Escudo diario.</strong>{" "}
+                    {escudoListo
+                      ? "Si el cohete explota antes de tu salida, recuperas la mitad."
+                      : `Ya lo usaste hoy. Vuelve en ${duracion(escudoRestante)}.`}
+                  </span>
                   <input
-                    inputMode="decimal"
-                    value={apuestaTxt}
-                    onChange={(e) => setApuestaTxt(e.target.value)}
-                    disabled={ocupado}
+                    type="checkbox"
+                    checked={usarEscudo}
+                    onChange={(e) => setUsarEscudo(e.target.checked)}
+                    disabled={ocupado || !escudoListo || !direccion}
                   />
                 </label>
-                <label className="campo">
-                  <span>Saltas en (x1.10 a x50)</span>
-                  <div className="con-prefijo">
-                    <span>x</span>
-                    <input
-                      inputMode="decimal"
-                      value={salidaTxt}
-                      onChange={(e) => setSalidaTxt(e.target.value)}
-                      disabled={ocupado}
-                    />
-                  </div>
-                </label>
-              </div>
-              <div className="salidas">
-                {RAPIDAS.map((s) => (
-                  <button
-                    key={s}
-                    className={`salida ${s === salida ? "activa" : ""}`}
-                    onClick={() => setSalidaTxt(String(s / 100))}
-                    disabled={ocupado}
-                  >
-                    <strong>x{s / 100}</strong>
-                    <small>{(9700 / s).toFixed(1)} %</small>
-                  </button>
-                ))}
-              </div>
 
-              <label className={`escudo ${escudoListo ? "" : "gastado"}`}>
-                <input
-                  type="checkbox"
-                  checked={usarEscudo}
-                  onChange={(e) => setUsarEscudo(e.target.checked)}
-                  disabled={ocupado || !escudoListo || !direccion}
-                />
-                <span>
-                  🛡️ <strong>Escudo diario</strong>:{" "}
-                  {escudoListo
-                    ? "si el cohete explota antes de tu salida, recuperas la mitad. Uno cada 24 h."
-                    : `ya lo usaste. Vuelve en ${duracion(escudoRestante)}.`}
-                </span>
-              </label>
-
-              <p className="detalle">
-                {salidaValida ? (
-                  <>
-                    Si el cohete llega a {mult(salida!)} cobras{" "}
-                    <strong>{apuesta !== null ? xlm((apuesta * BigInt(salida!)) / 100n) : "—"} XLM</strong>. Chance de
-                    llegar: {(9700 / salida!).toFixed(1)} %.
-                  </>
-                ) : (
-                  "Elige un multiplicador entre x1.10 y x50."
+                {problema && direccion && <p className="detalle rojo">{problema}</p>}
+                <button
+                  className="boton grande"
+                  onClick={direccion ? onCargar : onConectar}
+                  disabled={ocupado || (!!direccion && (!!problema || !CONTRACT_ID || !redOk))}
+                >
+                  {fase === "cargando" ? (
+                    "Firmando…"
+                  ) : direccion ? (
+                    <>
+                      <Fuel size={18} /> Cargar combustible
+                    </>
+                  ) : (
+                    <>
+                      <Wallet size={18} /> Conecta tu wallet para jugar
+                    </>
+                  )}
+                </button>
+                <button className="boton secundario practica" onClick={onPractica} disabled={ocupado || !salidaValida}>
+                  <FlaskConical size={16} /> Vuelo de práctica (sin XLM)
+                </button>
+                {!escudoListo && direccion && (
+                  <BarraTtl
+                    titulo="Recarga del escudo (almacenamiento temporal)"
+                    restante={escudoRestante}
+                    total={VENTANA_ESCUDO * SEG_POR_LEDGER}
+                  />
                 )}
-              </p>
-              {problema && direccion && <p className="detalle rojo">{problema}</p>}
-              <button
-                className="boton grande"
-                onClick={direccion ? onCargar : onConectar}
-                disabled={ocupado || (!!direccion && (!!problema || !CONTRACT_ID || !redOk))}
-              >
-                {fase === "cargando" ? "Firmando…" : direccion ? "⛽ Cargar combustible" : "Conecta tu wallet para jugar"}
-              </button>
-            </div>
-          ) : (
-            <div className="controles">
-              <p className="detalle">
-                Cargaste <strong>{xlm(lanzamiento.apuesta)} XLM</strong> con salida{" "}
-                <strong>{mult(lanzamiento.salida_x100)}</strong>
-                {lanzamiento.escudo && " y escudo 🛡️"}. El punto de explosión ya está sorteado y guardado en secreto.
-              </p>
-              <BarraTtl
-                titulo={evaporado ? "El combustible se evaporó" : "Combustible (almacenamiento temporal)"}
-                restante={restanteLanzamiento}
-                total={VENTANA_LANZAMIENTO * SEG_POR_LEDGER}
-                urgente
-              />
-              <button className="boton grande despegar" onClick={onDespegar} disabled={ocupado}>
-                {fase === "despegando"
-                  ? "Firmando…"
-                  : fase === "volando"
-                    ? "Volando…"
-                    : evaporado
-                      ? "Cerrar lanzamiento evaporado"
-                      : "🚀 ¡Despegar!"}
-              </button>
-            </div>
-          )}
-
-          {!escudoListo && direccion && !lanzamiento && (
-            <BarraTtl titulo="🛡️ Escudo recargándose (temporal)" restante={escudoRestante} total={VENTANA_ESCUDO * SEG_POR_LEDGER} />
-          )}
+              </div>
+            ) : (
+              <div className="controles">
+                <p className="detalle">
+                  Cargaste <strong>{xlm(lanzamiento.apuesta)} XLM</strong> con salida en{" "}
+                  <strong>{mult(lanzamiento.salida_x100)}</strong>
+                  {lanzamiento.escudo && " y escudo"}. El punto de explosión ya está sorteado y guardado en secreto.
+                </p>
+                <BarraTtl
+                  titulo={evaporado ? "El combustible se evaporó" : "Combustible (almacenamiento temporal)"}
+                  restante={restanteLanzamiento}
+                  total={VENTANA_LANZAMIENTO * SEG_POR_LEDGER}
+                  urgente
+                />
+                <button className={`boton grande ${ocupado ? "" : "despegar"}`} onClick={onDespegar} disabled={ocupado}>
+                  {fase === "despegando" ? (
+                    "Firmando…"
+                  ) : fase === "volando" ? (
+                    "En vuelo…"
+                  ) : evaporado ? (
+                    "Cerrar lanzamiento evaporado"
+                  ) : (
+                    <>
+                      <Rocket size={18} /> Despegar
+                    </>
+                  )}
+                </button>
+              </div>
+            )}
+          </div>
         </section>
 
         <aside className="lateral">
@@ -501,51 +623,55 @@ export default function App() {
       </main>
 
       <section className="tarjeta ayuda">
-        <h2>Cómo se juega</h2>
-        <ol>
-          <li>
-            <strong>Carga combustible:</strong> apuesta XLM de Testnet y elige en qué multiplicador saltar, de x1.10 a
-            x50. El contrato sortea en secreto dónde explota el cohete.
-          </li>
-          <li>
-            <strong>Despega:</strong> si el cohete llega a tu multiplicador antes de explotar, cobras apuesta ×
-            multiplicador. Si explota antes, pierdes la apuesta (o la mitad, si activaste tu escudo).
-          </li>
-          <li>
-            <strong>Tienes 15 minutos</strong> para despegar. Si no, el combustible se evapora y la apuesta queda en la
-            banca.
-          </li>
-        </ol>
-        <h2>El TTL en este juego</h2>
-        <ul>
-          <li>
-            <strong>Combustible</strong> (temporal): dura 15 minutos y luego se borra solo de la red.
-          </li>
-          <li>
-            <strong>Escudo</strong> (temporal): cuando lo usas queda registrado 24 h; al vencer, el registro desaparece
-            y el escudo vuelve.
-          </li>
-          <li>
-            <strong>Racha</strong> (temporal): se apaga si pasan 24 h sin jugar. Cada vuelo la renueva.
-          </li>
-          <li>
-            <strong>Ranking semanal</strong> (temporal): vive hasta el final de la semana siguiente y después se borra
-            solo.
-          </li>
-          <li>
-            <strong>Récord</strong> (persistente): se extiende 30 días cada vez que juegas. Si dejas de jugar, se
-            archiva y vuelve cuando regresas.
-          </li>
-          <li>
-            <strong>Top histórico, últimos vuelos y configuración</strong> (instancia): viven con el contrato y se
-            extienden en cada jugada.
-          </li>
-        </ul>
-        <p className="detalle chico">
-          Juego de demostración en Testnet: los XLM no tienen valor real. Retorno al jugador del 97 %.{" "}
+        <div>
+          <h2>
+            <CircleHelp size={15} /> Cómo se juega
+          </h2>
+          <ol>
+            <li>
+              <strong>Carga combustible.</strong> Apuesta XLM de Testnet y elige en qué multiplicador saltar, de 1.10x a
+              50x. El contrato sortea en secreto dónde explota el cohete.
+            </li>
+            <li>
+              <strong>Despega.</strong> Si el cohete llega a tu multiplicador antes de explotar, cobras apuesta ×
+              multiplicador. Si explota antes, pierdes la apuesta, o la mitad si activaste el escudo.
+            </li>
+            <li>
+              <strong>Tienes 15 minutos</strong> para despegar. Después el combustible se evapora y la apuesta queda en la
+              banca.
+            </li>
+          </ol>
+        </div>
+        <div>
+          <h2>
+            <Hourglass size={15} /> El TTL en este juego
+          </h2>
+          <ul>
+            <li>
+              <strong>Combustible</strong>, temporal: vale 15 minutos y luego la red lo borra.
+            </li>
+            <li>
+              <strong>Escudo</strong>, temporal: su uso queda registrado 24 h; al vencer el registro, vuelve.
+            </li>
+            <li>
+              <strong>Racha</strong>, temporal: se apaga tras 24 h sin jugar y cada vuelo la renueva.
+            </li>
+            <li>
+              <strong>Ranking semanal</strong>, temporal: sigue visible una semana más y desaparece.
+            </li>
+            <li>
+              <strong>Récord</strong>, persistente: se extiende 30 días por jugada; si se archiva, vuelve al regresar.
+            </li>
+            <li>
+              <strong>Top histórico y configuración</strong>, instancia: comparten vida con el contrato.
+            </li>
+          </ul>
+        </div>
+        <p className="detalle chico pie">
+          Juego de demostración en Testnet: el XLM no tiene valor real. Retorno al jugador del 97 %.{" "}
           {CONTRACT_ID && (
             <a href={`${EXPLORADOR}/contract/${CONTRACT_ID}`} target="_blank" rel="noreferrer">
-              Ver el contrato ↗
+              Ver el contrato en stellar.expert
             </a>
           )}
         </p>
