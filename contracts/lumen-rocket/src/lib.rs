@@ -37,9 +37,11 @@ impl LumenRocket {
     // ---------- Juego ----------
 
     /// Paso 1: apuesta XLM y elige la salida (150 = x1.5 ... 1000 = x10).
+    /// Con `escudo = true` activas tu escudo diario: si el cohete explota antes
+    /// de tu salida, recuperas la mitad. Se gasta al activarlo y vuelve en 24 h.
     /// El contrato sortea en secreto el punto de explosión.
     /// Devuelve el último ledger en el que se puede despegar.
-    pub fn cargar(env: Env, jugador: Address, apuesta: i128, salida_x100: u32) -> u32 {
+    pub fn cargar(env: Env, jugador: Address, apuesta: i128, salida_x100: u32, escudo: bool) -> u32 {
         jugador.require_auth();
         let config = almacen::config(&env);
 
@@ -64,6 +66,12 @@ impl LumenRocket {
         if apuesta > juego::apuesta_max_por_banca(banca, salida_x100) {
             panic_with_error!(&env, Error::BancaInsuficiente);
         }
+        if escudo {
+            if almacen::escudo_listo_en(&env, &jugador) != 0 {
+                panic_with_error!(&env, Error::EscudoNoDisponible);
+            }
+            almacen::gastar_escudo(&env, &jugador);
+        }
         tk.transfer(&jugador, &env.current_contract_address(), &apuesta);
 
         let vence_en = env.ledger().sequence() + almacen::VENTANA_LANZAMIENTO;
@@ -72,6 +80,7 @@ impl LumenRocket {
             salida_x100,
             explosion_x100: juego::sortear_explosion(&env),
             vence_en,
+            escudo,
         };
         almacen::guardar_lanzamiento(&env, &jugador, &lanzamiento);
 
@@ -144,7 +153,13 @@ impl LumenRocket {
             apuesta: l.apuesta,
             salida_x100: l.salida_x100,
             vence_en: l.vence_en,
+            escudo: l.escudo,
         })
+    }
+
+    /// 0 si tu escudo diario está disponible; si no, el ledger en que vuelve.
+    pub fn escudo(env: Env, jugador: Address) -> u32 {
+        almacen::escudo_listo_en(&env, &jugador)
     }
 
     /// Racha vigente. `actual` vale 0 si pasaron más de 24 h desde la última jugada.
@@ -193,16 +208,26 @@ impl LumenRocket {
 /// Resuelve un vuelo: paga si ganó y actualiza perfil, racha, Top 10 e historial.
 fn cerrar_vuelo(env: &Env, jugador: &Address, l: &Lanzamiento, evaporado: bool) -> Resultado {
     let gano = !evaporado && l.explosion_x100 >= l.salida_x100;
+    // Lo que se le devuelve al jugador: el premio si gana, o la mitad si el escudo lo salvó.
+    let premio = if gano { juego::pago(l.apuesta, l.salida_x100) } else { 0 };
+    let escudo = !gano && !evaporado && l.escudo;
+    let reembolso_teorico = if escudo { l.apuesta * juego::ESCUDO_REEMBOLSO_PCT / 100 } else { 0 };
     let mut pago = 0;
-    if gano {
+    let mut reembolso = 0;
+    if premio > 0 || reembolso_teorico > 0 {
         let config = almacen::config(env);
         let tk = token::Client::new(env, &config.token);
-        // Nunca bloquear un premio ganado: si la banca no alcanza, paga lo que haya.
+        // Nunca bloquear un pago: si la banca no alcanza, paga lo que haya.
         let banca = tk.balance(&env.current_contract_address());
-        let premio = juego::pago(l.apuesta, l.salida_x100);
-        pago = if premio < banca { premio } else { banca };
-        if pago > 0 {
-            tk.transfer(&env.current_contract_address(), jugador, &pago);
+        let deuda = premio + reembolso_teorico;
+        let a_pagar = if deuda < banca { deuda } else { banca };
+        if gano {
+            pago = a_pagar;
+        } else {
+            reembolso = a_pagar;
+        }
+        if a_pagar > 0 {
+            tk.transfer(&env.current_contract_address(), jugador, &a_pagar);
         }
     }
 
@@ -227,6 +252,9 @@ fn cerrar_vuelo(env: &Env, jugador: &Address, l: &Lanzamiento, evaporado: bool) 
     if evaporado {
         p.evaporados += 1;
     }
+    if l.escudo {
+        p.escudos_usados += 1;
+    }
     if racha > p.mejor_racha {
         p.mejor_racha = racha;
         let top = juego::actualizar_top(env, almacen::top10(env), jugador, racha);
@@ -246,6 +274,7 @@ fn cerrar_vuelo(env: &Env, jugador: &Address, l: &Lanzamiento, evaporado: bool) 
         salida_x100: l.salida_x100,
         explosion_x100: l.explosion_x100,
         pago,
+        reembolso,
         racha,
     }
     .publish(env);
@@ -256,6 +285,7 @@ fn cerrar_vuelo(env: &Env, jugador: &Address, l: &Lanzamiento, evaporado: bool) 
         salida_x100: l.salida_x100,
         explosion_x100: l.explosion_x100,
         pago,
+        reembolso,
         racha,
     }
 }

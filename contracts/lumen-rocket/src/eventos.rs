@@ -22,5 +22,6 @@ pub struct Vuelo {
     pub salida_x100: u32,
     pub explosion_x100: u32,
     pub pago: i128,
+    pub reembolso: i128,
     pub racha: u32,
 }

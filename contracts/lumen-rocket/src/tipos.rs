@@ -19,6 +19,8 @@ pub enum Error {
     MontoInvalido = 6,
     /// Límites de apuesta inválidos.
     LimitesInvalidos = 7,
+    /// El escudo diario ya se usó: vuelve 24 h después de activarlo.
+    EscudoNoDisponible = 8,
 }
 
 /// Configuración global (vive en el almacenamiento de instancia).
@@ -42,6 +44,8 @@ pub struct Lanzamiento {
     pub explosion_x100: u32,
     /// Último ledger en el que todavía se puede despegar.
     pub vence_en: u32,
+    /// true si el jugador activó su escudo diario en este lanzamiento.
+    pub escudo: bool,
 }
 
 /// Lo que se puede mostrar de un lanzamiento pendiente (sin la explosión).
@@ -51,6 +55,7 @@ pub struct LanzamientoPublico {
     pub apuesta: i128,
     pub salida_x100: u32,
     pub vence_en: u32,
+    pub escudo: bool,
 }
 
 /// Racha actual del jugador (almacenamiento temporal).
@@ -70,6 +75,7 @@ pub struct Perfil {
     pub vuelos: u32,
     pub ganados: u32,
     pub evaporados: u32,
+    pub escudos_usados: u32,
     pub apostado: i128,
     pub cobrado: i128,
 }
@@ -84,6 +90,8 @@ pub struct Resultado {
     pub salida_x100: u32,
     pub explosion_x100: u32,
     pub pago: i128,
+    /// Lo que devolvió el escudo si el cohete explotó antes de tu salida.
+    pub reembolso: i128,
     pub racha: u32,
 }
 
@@ -111,4 +119,6 @@ pub enum ClaveJugador {
     Lanzamiento(Address),
     Racha(Address),
     Perfil(Address),
+    /// Ledger en que se usó el escudo diario (temporal: si no existe, está disponible).
+    Escudo(Address),
 }
