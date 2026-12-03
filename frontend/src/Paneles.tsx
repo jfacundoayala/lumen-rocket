@@ -76,6 +76,7 @@ export function ResultadoVuelo({ r, hashCarga, hashDespegue }: { r: Resultado; h
   return (
     <div className={`resultado ${r.gano ? "gano" : "perdio"}`}>
       <div>{texto}</div>
+      {!r.evaporado && <Compartir r={r} />}
       {!r.evaporado && (hashCarga || hashDespegue) && (
         <details className="verifica">
           <summary>🔍 Verifica tu vuelo</summary>
@@ -101,6 +102,48 @@ export function ResultadoVuelo({ r, hashCarga, hashDespegue }: { r: Resultado; h
           </ul>
         </details>
       )}
+    </div>
+  );
+}
+
+// ---------- Compartir ----------
+
+function textoCompartir(r: Resultado): string {
+  if (r.gano)
+    return `🚀 Salté en ${mult(r.salida_x100)} en Lumen Rocket y gané ${xlm(r.pago)} XLM (Testnet). El cohete llegó hasta ${mult(r.explosion_x100)}. ¿Te animas?`;
+  return `💥 Mi cohete explotó en ${mult(r.explosion_x100)} en Lumen Rocket. ¿Llegas más alto que yo?`;
+}
+
+function Compartir({ r }: { r: Resultado }) {
+  const [copiado, setCopiado] = useState(false);
+  const url = window.location.origin;
+  const texto = textoCompartir(r);
+  async function copiar() {
+    try {
+      if (navigator.share) {
+        await navigator.share({ title: "Lumen Rocket", text: texto, url });
+        return;
+      }
+      await navigator.clipboard.writeText(`${texto} ${url}`);
+      setCopiado(true);
+      setTimeout(() => setCopiado(false), 2000);
+    } catch {
+      // El usuario canceló o el navegador no deja: no pasa nada.
+    }
+  }
+  return (
+    <div className="compartir">
+      <a
+        className="boton secundario chico"
+        href={`https://x.com/intent/post?text=${encodeURIComponent(texto)}&url=${encodeURIComponent(url)}`}
+        target="_blank"
+        rel="noreferrer"
+      >
+        Compartir en X
+      </a>
+      <button className="boton secundario chico" onClick={copiar}>
+        {copiado ? "¡Copiado!" : "Copiar / compartir"}
+      </button>
     </div>
   );
 }
