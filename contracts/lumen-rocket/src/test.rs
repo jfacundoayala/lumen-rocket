@@ -159,7 +159,8 @@ fn explosion_igual_a_la_salida_gana() {
 fn rechaza_salida_y_apuesta_invalidas() {
     let j = preparar();
     let p = jugador(&j, 100);
-    assert_eq!(j.rocket.try_cargar(&p, &XLM, &250, &false), Err(Ok(err(Error::SalidaInvalida))));
+    assert_eq!(j.rocket.try_cargar(&p, &XLM, &109, &false), Err(Ok(err(Error::SalidaInvalida))));
+    assert_eq!(j.rocket.try_cargar(&p, &XLM, &5_001, &false), Err(Ok(err(Error::SalidaInvalida))));
     assert_eq!(j.rocket.try_cargar(&p, &(XLM / 2), &200, &false), Err(Ok(err(Error::ApuestaFueraDeRango))));
     assert_eq!(j.rocket.try_cargar(&p, &(51 * XLM), &200, &false), Err(Ok(err(Error::ApuestaFueraDeRango))));
 }
@@ -513,4 +514,27 @@ fn solo_se_puede_pedir_esta_semana_o_la_pasada() {
     let a = jugador(&j, 100);
     ganar_x2(&j, &a);
     assert_eq!(j.rocket.top_semana(&2).top.len(), 0);
+}
+
+// ---------- Salida libre ----------
+
+#[test]
+fn salida_libre_paga_exacto() {
+    let j = preparar();
+    let p = jugador(&j, 100);
+    j.rocket.cargar(&p, &(10 * XLM), &237, &false); // x2.37
+    forzar_explosion(&j, &p, 237);
+    let r = j.rocket.despegar(&p);
+    assert!(r.gano);
+    assert_eq!(r.pago, 23 * XLM + 7 * XLM / 10); // 23,7 XLM
+}
+
+#[test]
+fn salida_maxima_x50_respeta_el_tope_de_la_banca() {
+    let j = preparar();
+    // Banca 10.000 → premio máx 500 → a x50 la apuesta máxima es 10 XLM.
+    assert_eq!(j.rocket.apuesta_max(&5_000), 10 * XLM);
+    let p = jugador(&j, 100);
+    assert_eq!(j.rocket.try_cargar(&p, &(11 * XLM), &5_000, &false), Err(Ok(err(Error::BancaInsuficiente))));
+    j.rocket.cargar(&p, &(10 * XLM), &5_000, &false);
 }

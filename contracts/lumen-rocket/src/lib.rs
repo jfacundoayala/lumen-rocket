@@ -12,7 +12,7 @@ mod test;
 use soroban_sdk::{contract, contractimpl, panic_with_error, token, Address, Env, Vec};
 
 pub use tipos::*;
-pub use juego::SALIDAS;
+pub use juego::{SALIDAS, SALIDA_MAX, SALIDA_MIN};
 
 #[contract]
 pub struct LumenRocket;
@@ -36,7 +36,7 @@ impl LumenRocket {
 
     // ---------- Juego ----------
 
-    /// Paso 1: apuesta XLM y elige la salida (150 = x1.5 ... 1000 = x10).
+    /// Paso 1: apuesta XLM y elige la salida en centésimas (110 = x1.10 ... 5000 = x50).
     /// Con `escudo = true` activas tu escudo diario: si el cohete explota antes
     /// de tu salida, recuperas la mitad. Se gasta al activarlo y vuelve en 24 h.
     /// El contrato sortea en secreto el punto de explosión.
