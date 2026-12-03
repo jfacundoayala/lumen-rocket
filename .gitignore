@@ -20,3 +20,6 @@ Thumbs.db
 .vscode/
 .idea/
 contracts/*/test_snapshots/
+
+# Config local de Claude
+.claude/
