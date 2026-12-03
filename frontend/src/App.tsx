@@ -45,7 +45,7 @@ import {
   mensajeDeError,
   mult,
   ttlsEnRed,
-  vuelosRecientes,
+  eventosRecientes,
   walletEnTestnet,
   xlm,
   type Config,
@@ -56,7 +56,7 @@ import {
   type Racha,
   type Resultado,
   type Semana,
-  type VueloEnVivo,
+  type EventoEnVivo,
 } from "./stellar";
 
 // Mismos valores que el contrato.
@@ -86,7 +86,7 @@ export default function App() {
   const [semana, setSemana] = useState<Semana>();
   const [pasada, setPasada] = useState<Semana>();
   const [ultimos, setUltimos] = useState<number[]>([]);
-  const [enVivo, setEnVivo] = useState<VueloEnVivo[]>([]);
+  const [enVivo, setEnVivo] = useState<EventoEnVivo[]>([]);
   const [ttls, setTtls] = useState<Partial<Record<DatoTtl, number | null>>>({});
   // Ledger actual + reloj local para interpolar entre lecturas
   const [ledger, setLedger] = useState<{ seq: number; en: number }>({ seq: 0, en: Date.now() });
@@ -156,7 +156,7 @@ export default function App() {
 
   const refrescarEnVivo = useCallback(async () => {
     try {
-      setEnVivo(await vuelosRecientes());
+      setEnVivo(await eventosRecientes());
     } catch {
       // Los eventos son un extra: si el RPC falla, el juego sigue.
     }
@@ -657,7 +657,7 @@ export default function App() {
 
         <aside className="lateral">
           <PanelRacha conectado={!!direccion} racha={racha} ledgerAhora={ledgerAhora} />
-          <PanelEnVivo vuelos={enVivo} ultimos={ultimos} yo={direccion} />
+          <PanelEnVivo eventos={enVivo} ultimos={ultimos} yo={direccion} />
           <PanelRanking semana={semana} pasada={pasada} historico={top} yo={direccion} ledgerAhora={ledgerAhora} />
           <PanelRecord conectado={!!direccion} perfil={perfil} />
           <PanelCasa config={config} banca={banca} ganancia={ganancia} />
