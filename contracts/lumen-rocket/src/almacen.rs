@@ -110,6 +110,15 @@ pub fn racha_vigente(env: &Env, jugador: &Address) -> u32 {
     }
 }
 
+/// Ledger de la última jugada (0 si no hay racha guardada).
+pub fn ultimo_ledger_racha(env: &Env, jugador: &Address) -> u32 {
+    let r: Option<Racha> = env
+        .storage()
+        .temporary()
+        .get(&ClaveJugador::Racha(jugador.clone()));
+    r.map(|r| r.ultimo_ledger).unwrap_or(0)
+}
+
 pub fn guardar_racha(env: &Env, jugador: &Address, actual: u32) {
     let clave = ClaveJugador::Racha(jugador.clone());
     let r = Racha {

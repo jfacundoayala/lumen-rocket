@@ -3,11 +3,14 @@
 //! y despega. Si el cohete llega a tu multiplicador antes de explotar, cobras.
 
 mod almacen;
+mod eventos;
+mod juego;
 mod tipos;
 
 use soroban_sdk::{contract, contractimpl, panic_with_error, token, Address, Env, Vec};
 
 pub use tipos::*;
+pub use juego::SALIDAS;
 
 #[contract]
 pub struct LumenRocket;
@@ -27,6 +30,73 @@ impl LumenRocket {
             },
         );
         almacen::extender_instancia(&env);
+    }
+
+    // ---------- Juego ----------
+
+    /// Paso 1: apuesta XLM y elige la salida (150 = x1.5 ... 1000 = x10).
+    /// El contrato sortea en secreto el punto de explosión.
+    /// Devuelve el último ledger en el que se puede despegar.
+    pub fn cargar(env: Env, jugador: Address, apuesta: i128, salida_x100: u32) -> u32 {
+        jugador.require_auth();
+        let config = almacen::config(&env);
+
+        if !juego::salida_valida(salida_x100) {
+            panic_with_error!(&env, Error::SalidaInvalida);
+        }
+        if apuesta < config.apuesta_min || apuesta > config.apuesta_max {
+            panic_with_error!(&env, Error::ApuestaFueraDeRango);
+        }
+
+        // Si quedó un lanzamiento viejo: vencido se cierra como evaporado; vigente, bloquea.
+        if let Some(viejo) = almacen::lanzamiento(&env, &jugador) {
+            if env.ledger().sequence() <= viejo.vence_en {
+                panic_with_error!(&env, Error::LanzamientoPendiente);
+            }
+            almacen::borrar_lanzamiento(&env, &jugador);
+            cerrar_vuelo(&env, &jugador, &viejo, true);
+        }
+
+        let tk = token::Client::new(&env, &config.token);
+        let banca = tk.balance(&env.current_contract_address());
+        if apuesta > juego::apuesta_max_por_banca(banca, salida_x100) {
+            panic_with_error!(&env, Error::BancaInsuficiente);
+        }
+        tk.transfer(&jugador, &env.current_contract_address(), &apuesta);
+
+        let vence_en = env.ledger().sequence() + almacen::VENTANA_LANZAMIENTO;
+        let lanzamiento = Lanzamiento {
+            apuesta,
+            salida_x100,
+            explosion_x100: juego::sortear_explosion(&env),
+            vence_en,
+        };
+        almacen::guardar_lanzamiento(&env, &jugador, &lanzamiento);
+
+        eventos::Cargado {
+            jugador,
+            apuesta,
+            salida_x100,
+            vence_en,
+        }
+        .publish(&env);
+        almacen::extender_instancia(&env);
+        vence_en
+    }
+
+    /// Paso 2: despega. Si la explosión llega a tu salida, cobras apuesta × salida.
+    /// Si pasaron los 15 minutos, el combustible se evaporó y la apuesta queda en la banca.
+    pub fn despegar(env: Env, jugador: Address) -> Resultado {
+        jugador.require_auth();
+        let lanzamiento = match almacen::lanzamiento(&env, &jugador) {
+            Some(l) => l,
+            None => panic_with_error!(&env, Error::SinLanzamiento),
+        };
+        almacen::borrar_lanzamiento(&env, &jugador);
+        let evaporado = env.ledger().sequence() > lanzamiento.vence_en;
+        let resultado = cerrar_vuelo(&env, &jugador, &lanzamiento, evaporado);
+        almacen::extender_instancia(&env);
+        resultado
     }
 
     // ---------- Banca ----------
@@ -66,6 +136,39 @@ impl LumenRocket {
 
     // ---------- Lectura ----------
 
+    /// Lanzamiento pendiente, sin el punto de explosión (es secreto hasta despegar).
+    pub fn lanzamiento(env: Env, jugador: Address) -> Option<LanzamientoPublico> {
+        almacen::lanzamiento(&env, &jugador).map(|l| LanzamientoPublico {
+            apuesta: l.apuesta,
+            salida_x100: l.salida_x100,
+            vence_en: l.vence_en,
+        })
+    }
+
+    /// Racha vigente. `actual` vale 0 si pasaron más de 24 h desde la última jugada.
+    pub fn racha(env: Env, jugador: Address) -> Racha {
+        Racha {
+            actual: almacen::racha_vigente(&env, &jugador),
+            ultimo_ledger: almacen::ultimo_ledger_racha(&env, &jugador),
+        }
+    }
+
+    pub fn perfil(env: Env, jugador: Address) -> Perfil {
+        almacen::perfil(&env, &jugador)
+    }
+
+    /// Apuesta máxima aceptada hoy para una salida (límite del admin y de la banca).
+    pub fn apuesta_max(env: Env, salida_x100: u32) -> i128 {
+        let config = almacen::config(&env);
+        let banca = token::Client::new(&env, &config.token).balance(&env.current_contract_address());
+        let por_banca = juego::apuesta_max_por_banca(banca, salida_x100);
+        if por_banca < config.apuesta_max {
+            por_banca
+        } else {
+            config.apuesta_max
+        }
+    }
+
     pub fn config(env: Env) -> Config {
         almacen::config(&env)
     }
@@ -82,6 +185,76 @@ impl LumenRocket {
 
     pub fn top10(env: Env) -> Vec<Puesto> {
         almacen::top10(&env)
+    }
+}
+
+/// Resuelve un vuelo: paga si ganó y actualiza perfil, racha, Top 10 e historial.
+fn cerrar_vuelo(env: &Env, jugador: &Address, l: &Lanzamiento, evaporado: bool) -> Resultado {
+    let gano = !evaporado && l.explosion_x100 >= l.salida_x100;
+    let mut pago = 0;
+    if gano {
+        let config = almacen::config(env);
+        let tk = token::Client::new(env, &config.token);
+        // Nunca bloquear un premio ganado: si la banca no alcanza, paga lo que haya.
+        let banca = tk.balance(&env.current_contract_address());
+        let premio = juego::pago(l.apuesta, l.salida_x100);
+        pago = if premio < banca { premio } else { banca };
+        if pago > 0 {
+            tk.transfer(&env.current_contract_address(), jugador, &pago);
+        }
+    }
+
+    // Racha: suma con x2 o más, x1.5 la mantiene, perder o evaporarse la corta.
+    let previa = almacen::racha_vigente(env, jugador);
+    let racha = if !gano {
+        0
+    } else if l.salida_x100 >= juego::SALIDA_MIN_RACHA {
+        previa + 1
+    } else {
+        previa
+    };
+    almacen::guardar_racha(env, jugador, racha);
+
+    let mut p = almacen::perfil(env, jugador);
+    p.vuelos += 1;
+    p.apostado += l.apuesta;
+    if gano {
+        p.ganados += 1;
+        p.cobrado += pago;
+    }
+    if evaporado {
+        p.evaporados += 1;
+    }
+    if racha > p.mejor_racha {
+        p.mejor_racha = racha;
+        let top = juego::actualizar_top(env, almacen::top10(env), jugador, racha);
+        almacen::guardar_top10(env, &top);
+    }
+    almacen::guardar_perfil(env, jugador, &p);
+
+    if !evaporado {
+        let ultimos = juego::agregar_ultimo(almacen::ultimos(env), l.explosion_x100);
+        almacen::guardar_ultimos(env, &ultimos);
+    }
+
+    eventos::Vuelo {
+        jugador: jugador.clone(),
+        gano,
+        evaporado,
+        salida_x100: l.salida_x100,
+        explosion_x100: l.explosion_x100,
+        pago,
+        racha,
+    }
+    .publish(env);
+
+    Resultado {
+        gano,
+        evaporado,
+        salida_x100: l.salida_x100,
+        explosion_x100: l.explosion_x100,
+        pago,
+        racha,
     }
 }
 
