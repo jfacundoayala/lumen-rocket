@@ -183,3 +183,24 @@ a { color: #9fb0ff; }
 /* ---------- Compartir ---------- */
 .compartir { display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
 .boton.chico { padding: 6px 10px; font-size: 13px; text-decoration: none; display: inline-block; }
+
+/* ---------- Tensión del vuelo ---------- */
+.estrellas {
+  position: absolute; inset: -100% 0 0 0; pointer-events: none; opacity: .7;
+  background:
+    radial-gradient(1px 6px at 15% 20%, #fff9 50%, transparent 51%),
+    radial-gradient(1px 8px at 60% 45%, #fff7 50%, transparent 51%),
+    radial-gradient(1px 5px at 85% 10%, #fff8 50%, transparent 51%),
+    radial-gradient(1px 7px at 35% 70%, #fff6 50%, transparent 51%),
+    radial-gradient(1px 6px at 75% 85%, #fff7 50%, transparent 51%);
+  background-size: 100% 50%;
+}
+.cielo.subiendo .estrellas { animation: viento var(--viento) linear infinite; }
+@keyframes viento { from { transform: translateY(0); } to { transform: translateY(50%); } }
+.cielo.subiendo .contador { animation: latido var(--latido) ease-in-out infinite; }
+@keyframes latido { 50% { transform: scale(1.07); } }
+.cielo.boom.perdio::after { content: ""; position: absolute; inset: 0; background: #ff2a4a; animation: destello .45s ease-out forwards; pointer-events: none; }
+@keyframes destello { from { opacity: .55; } to { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .cielo.subiendo .estrellas, .cielo.subiendo .contador, .cielo.boom.perdio::after { animation: none; }
+}
