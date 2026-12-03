@@ -1,4 +1,4 @@
-use soroban_sdk::{contracterror, contracttype, Address};
+use soroban_sdk::{contracterror, contracttype, Address, Vec};
 
 /// Errores del juego. El número es lo que ve el frontend.
 #[contracterror]
@@ -110,6 +110,24 @@ pub enum ClaveGlobal {
     Config,
     Top10,
     Ultimos,
+}
+
+/// Ranking de una semana (almacenamiento temporal: se borra solo).
+#[contracttype]
+#[derive(Clone)]
+pub enum ClaveSemana {
+    Top(u32),
+}
+
+/// Lo que devuelve `top_semana`.
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Semana {
+    /// Número de semana (ledger / ledgers por semana).
+    pub numero: u32,
+    /// Último ledger de esa semana.
+    pub termina_en: u32,
+    pub top: Vec<Puesto>,
 }
 
 /// Claves por jugador (temporal o persistente según el dato).

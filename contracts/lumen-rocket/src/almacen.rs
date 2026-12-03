@@ -7,7 +7,7 @@
 
 use soroban_sdk::{Address, Env, Vec};
 
-use crate::tipos::{ClaveGlobal, ClaveJugador, Config, Lanzamiento, Perfil, Puesto, Racha};
+use crate::tipos::{ClaveGlobal, ClaveJugador, ClaveSemana, Config, Lanzamiento, Perfil, Puesto, Racha};
 
 /// ~5 s por ledger → 17.280 ledgers por día.
 pub const LEDGERS_DIA: u32 = 17_280;
@@ -29,6 +29,11 @@ pub const VENTANA_ESCUDO: u32 = LEDGERS_DIA;
 /// TTL del registro de uso: la ventana + 1 hora. Al vencer se borra solo y el
 /// escudo vuelve a estar disponible sin que nadie tenga que "recargarlo".
 pub const TTL_ESCUDO: u32 = VENTANA_ESCUDO + LEDGERS_HORA;
+
+/// Temporadas: el ranking de cada semana vive en almacenamiento temporal hasta
+/// el final de la semana siguiente (para que se vea "la semana pasada") y después
+/// se borra solo. No hay código de limpieza ni nadie que pague por guardarlo.
+pub const LEDGERS_SEMANA: u32 = 7 * LEDGERS_DIA;
 
 /// Perfil del jugador: se extiende a 30 días cada vez que juega (si le quedan < 29).
 /// Si deja de jugar se archiva (no se borra) y se restaura solo cuando vuelve.
@@ -136,6 +141,31 @@ pub fn guardar_racha(env: &Env, jugador: &Address, actual: u32) {
     env.storage()
         .temporary()
         .extend_ttl(&clave, TTL_RACHA, TTL_RACHA);
+}
+
+// ---------- Temporal: ranking semanal ----------
+
+pub fn semana_actual(env: &Env) -> u32 {
+    env.ledger().sequence() / LEDGERS_SEMANA
+}
+
+pub fn fin_de_semana(numero: u32) -> u32 {
+    (numero + 1) * LEDGERS_SEMANA - 1
+}
+
+pub fn top_semana(env: &Env, numero: u32) -> Vec<Puesto> {
+    env.storage()
+        .temporary()
+        .get(&ClaveSemana::Top(numero))
+        .unwrap_or(Vec::new(env))
+}
+
+pub fn guardar_top_semana(env: &Env, numero: u32, top: &Vec<Puesto>) {
+    let clave = ClaveSemana::Top(numero);
+    env.storage().temporary().set(&clave, top);
+    // Vive hasta el final de la semana siguiente (+1 h de margen).
+    let vida = fin_de_semana(numero + 1) - env.ledger().sequence() + LEDGERS_HORA;
+    env.storage().temporary().extend_ttl(&clave, vida, vida);
 }
 
 // ---------- Temporal: escudo diario ----------

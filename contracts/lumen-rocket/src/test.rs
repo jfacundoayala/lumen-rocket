@@ -11,11 +11,11 @@ use soroban_sdk::{
 };
 
 use crate::almacen::{
-    self, LEDGERS_DIA, PERFIL_EXTENDER_A, TTL_ESCUDO, TTL_LANZAMIENTO, TTL_RACHA, VENTANA_ESCUDO, VENTANA_LANZAMIENTO,
+    self, LEDGERS_DIA, LEDGERS_SEMANA, PERFIL_EXTENDER_A, TTL_ESCUDO, TTL_LANZAMIENTO, TTL_RACHA, VENTANA_ESCUDO, VENTANA_LANZAMIENTO,
     VENTANA_RACHA,
 };
 use crate::juego;
-use crate::tipos::{ClaveJugador, Error, Lanzamiento};
+use crate::tipos::{ClaveJugador, ClaveSemana, Error, Lanzamiento};
 use crate::{LumenRocket, LumenRocketClient};
 
 const XLM: i128 = 10_000_000; // 1 XLM = 10^7 stroops
@@ -463,4 +463,54 @@ fn cuando_vence_el_ttl_del_escudo_el_registro_desaparece() {
     j.env.as_contract(&j.rocket.address, || {
         assert!(!j.env.storage().temporary().has(&ClaveJugador::Escudo(p.clone())));
     });
+}
+
+// ---------- Ranking semanal ----------
+
+fn ganar_x2(j: &Juego, p: &Address) {
+    j.rocket.cargar(p, &XLM, &200, &false);
+    forzar_explosion(j, p, 400);
+    j.rocket.despegar(p);
+}
+
+#[test]
+fn ranking_semanal_registra_y_pasa_a_semana_pasada() {
+    let j = preparar();
+    let a = jugador(&j, 100);
+    let b = jugador(&j, 100);
+    ganar_x2(&j, &a);
+    ganar_x2(&j, &a);
+    ganar_x2(&j, &b);
+    let s = j.rocket.top_semana(&0);
+    assert_eq!(s.top.len(), 2);
+    assert_eq!(s.top.get(0).unwrap().jugador, a);
+    assert_eq!(s.top.get(0).unwrap().racha, 2);
+
+    // Pasa una semana: la anterior se ve como "semana pasada" y la nueva empieza vacía.
+    avanzar(&j, LEDGERS_SEMANA);
+    assert_eq!(j.rocket.top_semana(&0).top.len(), 0);
+    assert_eq!(j.rocket.top_semana(&1).top.len(), 2);
+    assert_eq!(j.rocket.top_semana(&1).numero, s.numero);
+}
+
+#[test]
+fn el_ranking_de_hace_dos_semanas_se_borra_solo() {
+    let j = preparar();
+    let a = jugador(&j, 100);
+    ganar_x2(&j, &a);
+    let numero = j.rocket.top_semana(&0).numero;
+    avanzar(&j, 2 * LEDGERS_SEMANA + 1_000);
+    j.env.as_contract(&j.rocket.address, || {
+        assert!(!j.env.storage().temporary().has(&ClaveSemana::Top(numero)));
+    });
+    // El Top 10 histórico (instancia) sigue intacto.
+    assert_eq!(j.rocket.top10().len(), 1);
+}
+
+#[test]
+fn solo_se_puede_pedir_esta_semana_o_la_pasada() {
+    let j = preparar();
+    let a = jugador(&j, 100);
+    ganar_x2(&j, &a);
+    assert_eq!(j.rocket.top_semana(&2).top.len(), 0);
 }
