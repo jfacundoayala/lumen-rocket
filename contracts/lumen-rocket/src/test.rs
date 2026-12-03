@@ -1,0 +1,395 @@
+#![cfg(test)]
+extern crate std;
+
+use soroban_sdk::{
+    testutils::{
+        storage::{Instance as _, Persistent as _, Temporary as _},
+        Address as _, Ledger,
+    },
+    token::{StellarAssetClient, TokenClient},
+    Address, Env,
+};
+
+use crate::almacen::{
+    self, LEDGERS_DIA, PERFIL_EXTENDER_A, TTL_LANZAMIENTO, TTL_RACHA, VENTANA_LANZAMIENTO, VENTANA_RACHA,
+};
+use crate::juego;
+use crate::tipos::{ClaveJugador, Error, Lanzamiento};
+use crate::{LumenRocket, LumenRocketClient};
+
+const XLM: i128 = 10_000_000; // 1 XLM = 10^7 stroops
+
+fn err(e: Error) -> soroban_sdk::Error {
+    soroban_sdk::Error::from_contract_error(e as u32)
+}
+
+struct Juego<'a> {
+    env: Env,
+    rocket: LumenRocketClient<'a>,
+    token: TokenClient<'a>,
+    admin: Address,
+}
+
+fn preparar() -> Juego<'static> {
+    let env = Env::default();
+    env.mock_all_auths();
+    env.ledger().with_mut(|li| {
+        li.sequence_number = 1_000;
+        li.min_temp_entry_ttl = 16;
+        li.min_persistent_entry_ttl = 4_096;
+        li.max_entry_ttl = 3_110_400;
+    });
+    let admin = Address::generate(&env);
+    let sac = env.register_stellar_asset_contract_v2(admin.clone());
+    let token_id = sac.address();
+    let id = env.register(LumenRocket, (admin.clone(), token_id.clone(), XLM, 50 * XLM));
+    let rocket = LumenRocketClient::new(&env, &id);
+    // Banca de 10.000 XLM.
+    StellarAssetClient::new(&env, &token_id).mint(&admin, &(10_000 * XLM));
+    rocket.depositar_banca(&admin, &(10_000 * XLM));
+    let token = TokenClient::new(&env, &token_id);
+    Juego { env, rocket, token, admin }
+}
+
+fn jugador(j: &Juego, xlm: i128) -> Address {
+    let a = Address::generate(&j.env);
+    StellarAssetClient::new(&j.env, &j.token.address).mint(&a, &(xlm * XLM));
+    a
+}
+
+/// Fuerza el punto de explosión del lanzamiento pendiente (solo para tests).
+fn forzar_explosion(j: &Juego, quien: &Address, explosion_x100: u32) {
+    j.env.as_contract(&j.rocket.address, || {
+        let mut l: Lanzamiento = almacen::lanzamiento(&j.env, quien).unwrap();
+        l.explosion_x100 = explosion_x100;
+        j.env
+            .storage()
+            .temporary()
+            .set(&ClaveJugador::Lanzamiento(quien.clone()), &l);
+    });
+}
+
+fn avanzar(j: &Juego, ledgers: u32) {
+    j.env.ledger().with_mut(|li| li.sequence_number += ledgers);
+}
+
+// ---------- Sorteo ----------
+
+#[test]
+fn formula_de_explosion() {
+    assert_eq!(juego::explosion_desde(1), juego::EXPLOSION_MAX); // tope x1000
+    assert_eq!(juego::explosion_desde(1_000_000), 97); // explota en la plataforma
+    assert_eq!(juego::explosion_desde(485_000), 200); // justo x2
+    assert_eq!(juego::explosion_desde(485_001), 199); // un poquito menos
+    assert_eq!(juego::explosion_desde(97_000), 1_000); // justo x10
+}
+
+#[test]
+fn probabilidad_real_cerca_de_97_sobre_m() {
+    // Sorteamos 100.000 explosiones con el PRNG real del entorno y comparamos
+    // la frecuencia de "llegar a xm" con 97 %/m para cada salida.
+    let j = preparar();
+    j.env.cost_estimate().budget().reset_unlimited();
+    let n: u32 = 100_000;
+    let mut llegan = [0u32; 5];
+    j.env.as_contract(&j.rocket.address, || {
+        for _ in 0..n {
+            let e = juego::sortear_explosion(&j.env);
+            for (i, s) in juego::SALIDAS.iter().enumerate() {
+                if e >= *s {
+                    llegan[i] += 1;
+                }
+            }
+        }
+    });
+    for (i, s) in juego::SALIDAS.iter().enumerate() {
+        // esperado en "por diez mil": 9700 * 100 / s
+        let esperado = 970_000 / *s as u64;
+        let real = llegan[i] as u64 * 10_000 / n as u64;
+        let margen = 60; // ±0,6 puntos (más de 4 desvíos típicos)
+        assert!(
+            real + margen >= esperado && real <= esperado + margen,
+            "salida {}: real {} esperado {} (por diez mil)",
+            s,
+            real,
+            esperado
+        );
+    }
+}
+
+// ---------- Reglas ----------
+
+#[test]
+fn gana_y_cobra_apuesta_por_salida() {
+    let j = preparar();
+    let p = jugador(&j, 100);
+    j.rocket.cargar(&p, &(10 * XLM), &300);
+    assert_eq!(j.token.balance(&p), 90 * XLM);
+    forzar_explosion(&j, &p, 450);
+    let r = j.rocket.despegar(&p);
+    assert!(r.gano && !r.evaporado);
+    assert_eq!(r.pago, 30 * XLM);
+    assert_eq!(j.token.balance(&p), 120 * XLM);
+    assert_eq!(j.rocket.ultimos_vuelos().get(0), Some(450));
+}
+
+#[test]
+fn explota_antes_y_pierde() {
+    let j = preparar();
+    let p = jugador(&j, 100);
+    j.rocket.cargar(&p, &(10 * XLM), &200);
+    forzar_explosion(&j, &p, 199);
+    let r = j.rocket.despegar(&p);
+    assert!(!r.gano);
+    assert_eq!(r.pago, 0);
+    assert_eq!(j.token.balance(&p), 90 * XLM);
+}
+
+#[test]
+fn explosion_igual_a_la_salida_gana() {
+    let j = preparar();
+    let p = jugador(&j, 100);
+    j.rocket.cargar(&p, &XLM, &500);
+    forzar_explosion(&j, &p, 500);
+    assert!(j.rocket.despegar(&p).gano);
+}
+
+#[test]
+fn rechaza_salida_y_apuesta_invalidas() {
+    let j = preparar();
+    let p = jugador(&j, 100);
+    assert_eq!(j.rocket.try_cargar(&p, &XLM, &250), Err(Ok(err(Error::SalidaInvalida))));
+    assert_eq!(j.rocket.try_cargar(&p, &(XLM / 2), &200), Err(Ok(err(Error::ApuestaFueraDeRango))));
+    assert_eq!(j.rocket.try_cargar(&p, &(51 * XLM), &200), Err(Ok(err(Error::ApuestaFueraDeRango))));
+}
+
+#[test]
+fn un_solo_lanzamiento_pendiente() {
+    let j = preparar();
+    let p = jugador(&j, 100);
+    j.rocket.cargar(&p, &XLM, &200);
+    assert_eq!(j.rocket.try_cargar(&p, &XLM, &200), Err(Ok(err(Error::LanzamientoPendiente))));
+}
+
+#[test]
+fn despegar_sin_cargar_falla() {
+    let j = preparar();
+    let p = jugador(&j, 100);
+    assert_eq!(j.rocket.try_despegar(&p), Err(Ok(err(Error::SinLanzamiento))));
+}
+
+#[test]
+fn la_banca_limita_la_apuesta() {
+    let j = preparar();
+    // Banca 10.000 XLM → premio máximo 500 XLM → a x10 la apuesta máxima es 50 XLM.
+    assert_eq!(j.rocket.apuesta_max(&1_000), 50 * XLM);
+    j.rocket.retirar_banca(&j.admin, &(9_000 * XLM));
+    // Banca 1.000 XLM → premio máximo 50 XLM → a x10 la apuesta máxima es 5 XLM.
+    assert_eq!(j.rocket.apuesta_max(&1_000), 5 * XLM);
+    let p = jugador(&j, 100);
+    assert_eq!(j.rocket.try_cargar(&p, &(6 * XLM), &1_000), Err(Ok(err(Error::BancaInsuficiente))));
+    j.rocket.cargar(&p, &(5 * XLM), &1_000);
+}
+
+#[test]
+fn el_lanzamiento_publico_no_revela_la_explosion() {
+    let j = preparar();
+    let p = jugador(&j, 100);
+    let vence = j.rocket.cargar(&p, &(2 * XLM), &500);
+    let l = j.rocket.lanzamiento(&p).unwrap();
+    assert_eq!((l.apuesta, l.salida_x100, l.vence_en), (2 * XLM, 500, vence));
+}
+
+// ---------- Racha y Top 10 ----------
+
+#[test]
+fn racha_suma_con_x2_mantiene_con_x1_5_y_se_corta_al_perder() {
+    let j = preparar();
+    let p = jugador(&j, 100);
+    for esperado in 1..=3 {
+        j.rocket.cargar(&p, &XLM, &200);
+        forzar_explosion(&j, &p, 300);
+        assert_eq!(j.rocket.despegar(&p).racha, esperado);
+    }
+    j.rocket.cargar(&p, &XLM, &150);
+    forzar_explosion(&j, &p, 300);
+    assert_eq!(j.rocket.despegar(&p).racha, 3); // x1.5 no suma pero no corta
+
+    j.rocket.cargar(&p, &XLM, &200);
+    forzar_explosion(&j, &p, 120);
+    assert_eq!(j.rocket.despegar(&p).racha, 0);
+
+    let perfil = j.rocket.perfil(&p);
+    assert_eq!((perfil.mejor_racha, perfil.vuelos, perfil.ganados), (3, 5, 4));
+    let top = j.rocket.top10();
+    assert_eq!(top.get(0).unwrap().jugador, p);
+    assert_eq!(top.get(0).unwrap().racha, 3);
+}
+
+#[test]
+fn top10_ordenado_y_sin_duplicados() {
+    let env = Env::default();
+    let mut top = soroban_sdk::Vec::new(&env);
+    let jugadores: std::vec::Vec<Address> = (0..12).map(|_| Address::generate(&env)).collect();
+    for (i, a) in jugadores.iter().enumerate() {
+        top = juego::actualizar_top(&env, top, a, (i as u32 % 6) + 1);
+    }
+    assert_eq!(top.len(), 10);
+    for i in 1..top.len() {
+        assert!(top.get(i - 1).unwrap().racha >= top.get(i).unwrap().racha);
+    }
+    // Mejorar a un jugador existente no lo duplica.
+    top = juego::actualizar_top(&env, top, &jugadores[0], 9);
+    assert_eq!(top.get(0).unwrap().jugador, jugadores[0]);
+    let veces = top.iter().filter(|p| p.jugador == jugadores[0]).count();
+    assert_eq!(veces, 1);
+    // Una racha peor no lo baja.
+    top = juego::actualizar_top(&env, top, &jugadores[0], 2);
+    assert_eq!(top.get(0).unwrap().racha, 9);
+}
+
+// ---------- TTL ----------
+
+#[test]
+fn ttl_de_cada_dato() {
+    let j = preparar();
+    let p = jugador(&j, 100);
+    j.rocket.cargar(&p, &XLM, &200);
+    j.env.as_contract(&j.rocket.address, || {
+        let st = j.env.storage();
+        assert_eq!(st.temporary().get_ttl(&ClaveJugador::Lanzamiento(p.clone())), TTL_LANZAMIENTO);
+        assert_eq!(st.instance().get_ttl(), 30 * LEDGERS_DIA);
+    });
+    j.rocket.despegar(&p);
+    j.env.as_contract(&j.rocket.address, || {
+        let st = j.env.storage();
+        assert!(!st.temporary().has(&ClaveJugador::Lanzamiento(p.clone()))); // se borra al despegar
+        assert_eq!(st.temporary().get_ttl(&ClaveJugador::Racha(p.clone())), TTL_RACHA);
+        assert_eq!(st.persistent().get_ttl(&ClaveJugador::Perfil(p.clone())), PERFIL_EXTENDER_A);
+    });
+}
+
+#[test]
+fn despues_de_15_minutos_el_combustible_se_evapora() {
+    let j = preparar();
+    let p = jugador(&j, 100);
+    j.rocket.cargar(&p, &(10 * XLM), &150);
+    forzar_explosion(&j, &p, 100_000); // aunque hubiera ganado...
+    avanzar(&j, VENTANA_LANZAMIENTO + 1);
+    let r = j.rocket.despegar(&p);
+    assert!(r.evaporado && !r.gano);
+    assert_eq!(r.pago, 0);
+    assert_eq!(j.token.balance(&p), 90 * XLM);
+    assert_eq!(j.rocket.perfil(&p).evaporados, 1);
+    assert_eq!(j.rocket.ultimos_vuelos().len(), 0); // no voló
+}
+
+#[test]
+fn en_el_ultimo_ledger_todavia_se_puede_despegar() {
+    let j = preparar();
+    let p = jugador(&j, 100);
+    j.rocket.cargar(&p, &XLM, &200);
+    avanzar(&j, VENTANA_LANZAMIENTO);
+    assert!(!j.rocket.despegar(&p).evaporado);
+}
+
+#[test]
+fn extender_el_ttl_no_salva_un_lanzamiento_vencido() {
+    // Cualquiera puede extender el TTL de una entrada: el contrato no depende de eso.
+    let j = preparar();
+    let p = jugador(&j, 100);
+    j.rocket.cargar(&p, &XLM, &200);
+    j.env.as_contract(&j.rocket.address, || {
+        j.env
+            .storage()
+            .temporary()
+            .extend_ttl(&ClaveJugador::Lanzamiento(p.clone()), 100_000, 100_000);
+    });
+    avanzar(&j, VENTANA_LANZAMIENTO + 500);
+    assert!(j.rocket.despegar(&p).evaporado);
+}
+
+#[test]
+fn un_lanzamiento_vencido_se_cierra_solo_al_cargar_otro() {
+    let j = preparar();
+    let p = jugador(&j, 100);
+    j.rocket.cargar(&p, &XLM, &200);
+    avanzar(&j, VENTANA_LANZAMIENTO + 1);
+    j.rocket.cargar(&p, &XLM, &200); // no da LanzamientoPendiente
+    assert_eq!(j.rocket.perfil(&p).evaporados, 1);
+}
+
+#[test]
+fn cuando_vence_el_ttl_el_lanzamiento_desaparece() {
+    let j = preparar();
+    let p = jugador(&j, 100);
+    j.rocket.cargar(&p, &XLM, &200);
+    avanzar(&j, TTL_LANZAMIENTO + 1);
+    assert_eq!(j.rocket.lanzamiento(&p), None);
+    assert_eq!(j.rocket.try_despegar(&p), Err(Ok(err(Error::SinLanzamiento))));
+}
+
+#[test]
+fn la_racha_se_apaga_a_las_24_horas() {
+    let j = preparar();
+    let p = jugador(&j, 100);
+    j.rocket.cargar(&p, &XLM, &200);
+    forzar_explosion(&j, &p, 500);
+    j.rocket.despegar(&p);
+    assert_eq!(j.rocket.racha(&p).actual, 1);
+    avanzar(&j, VENTANA_RACHA);
+    assert_eq!(j.rocket.racha(&p).actual, 1); // justo al límite sigue
+    avanzar(&j, 1);
+    assert_eq!(j.rocket.racha(&p).actual, 0);
+    // Y el siguiente vuelo empieza de cero.
+    j.rocket.cargar(&p, &XLM, &200);
+    forzar_explosion(&j, &p, 500);
+    assert_eq!(j.rocket.despegar(&p).racha, 1);
+}
+
+#[test]
+fn extender_el_ttl_no_salva_una_racha_vencida() {
+    let j = preparar();
+    let p = jugador(&j, 100);
+    j.rocket.cargar(&p, &XLM, &200);
+    forzar_explosion(&j, &p, 500);
+    j.rocket.despegar(&p);
+    j.env.as_contract(&j.rocket.address, || {
+        j.env
+            .storage()
+            .temporary()
+            .extend_ttl(&ClaveJugador::Racha(p.clone()), 100_000, 100_000);
+    });
+    avanzar(&j, VENTANA_RACHA + 10);
+    assert_eq!(j.rocket.racha(&p).actual, 0);
+}
+
+#[test]
+fn el_perfil_sobrevive_a_la_inactividad() {
+    // Persistente: pasado su TTL se archiva y se restaura solo al volver a usarlo.
+    let j = preparar();
+    let p = jugador(&j, 100);
+    j.rocket.cargar(&p, &XLM, &200);
+    j.rocket.despegar(&p);
+    avanzar(&j, PERFIL_EXTENDER_A + 1);
+    assert_eq!(j.rocket.perfil(&p).vuelos, 1);
+}
+
+// ---------- Admin ----------
+
+#[test]
+fn retirar_banca_pide_firma_del_admin() {
+    let j = preparar();
+    let destino = Address::generate(&j.env);
+    j.rocket.retirar_banca(&destino, &XLM);
+    let auths = j.env.auths();
+    assert_eq!(auths[0].0, j.admin);
+}
+
+#[test]
+fn cargar_pide_firma_del_jugador() {
+    let j = preparar();
+    let p = jugador(&j, 100);
+    j.rocket.cargar(&p, &XLM, &200);
+    assert_eq!(j.env.auths()[0].0, p);
+}
