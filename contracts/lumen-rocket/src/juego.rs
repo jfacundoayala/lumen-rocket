@@ -19,6 +19,9 @@ pub const SALIDA_MIN_RACHA: u32 = 200;
 /// Un premio posible no puede superar este % del saldo de la banca.
 pub const TOPE_BANCA_PCT: i128 = 5;
 
+/// Porcentaje de la apuesta que devuelve el escudo si pierdes.
+pub const ESCUDO_REEMBOLSO_PCT: i128 = 50;
+
 pub const TAM_TOP: u32 = 10;
 pub const TAM_ULTIMOS: u32 = 10;
 

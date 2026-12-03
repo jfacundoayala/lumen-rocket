@@ -24,6 +24,12 @@ pub const VENTANA_RACHA: u32 = LEDGERS_DIA;
 /// TTL de la racha: la ventana + 1 hora de margen.
 pub const TTL_RACHA: u32 = VENTANA_RACHA + LEDGERS_HORA;
 
+/// Escudo diario: se recarga 24 h después de usarlo.
+pub const VENTANA_ESCUDO: u32 = LEDGERS_DIA;
+/// TTL del registro de uso: la ventana + 1 hora. Al vencer se borra solo y el
+/// escudo vuelve a estar disponible sin que nadie tenga que "recargarlo".
+pub const TTL_ESCUDO: u32 = VENTANA_ESCUDO + LEDGERS_HORA;
+
 /// Perfil del jugador: se extiende a 30 días cada vez que juega (si le quedan < 29).
 /// Si deja de jugar se archiva (no se borra) y se restaura solo cuando vuelve.
 pub const PERFIL_UMBRAL: u32 = 29 * LEDGERS_DIA;
@@ -130,6 +136,27 @@ pub fn guardar_racha(env: &Env, jugador: &Address, actual: u32) {
     env.storage()
         .temporary()
         .extend_ttl(&clave, TTL_RACHA, TTL_RACHA);
+}
+
+// ---------- Temporal: escudo diario ----------
+
+/// 0 si el escudo está disponible; si no, el primer ledger en que vuelve a estarlo.
+/// Se decide con el ledger guardado, no con la existencia de la entrada.
+pub fn escudo_listo_en(env: &Env, jugador: &Address) -> u32 {
+    let usado: Option<u32> = env
+        .storage()
+        .temporary()
+        .get(&ClaveJugador::Escudo(jugador.clone()));
+    match usado {
+        Some(u) if env.ledger().sequence() <= u + VENTANA_ESCUDO => u + VENTANA_ESCUDO + 1,
+        _ => 0,
+    }
+}
+
+pub fn gastar_escudo(env: &Env, jugador: &Address) {
+    let clave = ClaveJugador::Escudo(jugador.clone());
+    env.storage().temporary().set(&clave, &env.ledger().sequence());
+    env.storage().temporary().extend_ttl(&clave, TTL_ESCUDO, TTL_ESCUDO);
 }
 
 // ---------- Persistente: perfil ----------
