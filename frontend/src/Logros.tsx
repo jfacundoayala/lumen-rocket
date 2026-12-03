@@ -1,7 +1,9 @@
 import type { Perfil, Resultado } from "./stellar";
 
-/// Logros del jugador. La mayoría salen del récord guardado en el contrato;
-/// los de "saltar alto" se recuerdan en este navegador.
+/**
+ * Logros del jugador. La mayoría salen del récord guardado en el contrato;
+ * los de "saltar alto" se recuerdan en este navegador.
+ */
 export type Logro = { id: string; icono: string; nombre: string; detalle: string };
 
 export const LOGROS: Logro[] = [
@@ -26,7 +28,7 @@ function locales(dir: string): Set<string> {
   }
 }
 
-/// Guarda los logros que no salen del contrato (saltar en x10 / x50).
+/** Guarda los logros que no salen del contrato (saltar en x10 / x50). */
 export function registrarVuelo(dir: string, r: Resultado) {
   if (!r.gano) return;
   const s = locales(dir);

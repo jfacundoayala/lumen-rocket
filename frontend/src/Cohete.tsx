@@ -5,18 +5,20 @@ import { crearMotor, sonarExplosion, sonarSalto } from "./sonido";
 export type Vuelo = { explosion_x100: number; salida_x100: number; gano: boolean };
 
 type Props = {
-  /// Vuelo a animar (null = cohete en la plataforma).
+  /** Vuelo a animar (null = cohete en la plataforma). */
   vuelo: Vuelo | null;
-  /// Salida elegida, para dibujar la línea aunque todavía no haya vuelo.
+  /** Salida elegida, para dibujar la línea aunque todavía no haya vuelo. */
   salida_x100: number;
   cargado: boolean;
-  /// Sonido opcional (apagado por defecto).
+  /** Sonido opcional (apagado por defecto). */
   sonido: boolean;
   alTerminar: () => void;
 };
 
-/// El cohete sube con el multiplicador (crece exponencial) hasta el punto de explosión.
-/// Si ganaste, ves cuándo saltaste y cuánto más aguantó.
+/**
+ * El cohete sube con el multiplicador (crece exponencial) hasta el punto de explosión.
+ * Si ganaste, ves cuándo saltaste y cuánto más aguantó.
+ */
 export function Cohete({ vuelo, salida_x100, cargado, sonido, alTerminar }: Props) {
   const [m, setM] = useState(1);
   const [fase, setFase] = useState<"quieto" | "subiendo" | "boom">("quieto");

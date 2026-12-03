@@ -22,7 +22,7 @@ export const PASSPHRASE = Networks.TESTNET;
 export const CONTRACT_ID: string = contrato.contractId;
 export const XLM_ID = Asset.native().contractId(PASSPHRASE);
 export const STROOPS = 10_000_000n;
-/// Segundos aproximados por ledger (para convertir TTL en tiempo).
+/** Segundos aproximados por ledger (para convertir TTL en tiempo). */
 export const SEG_POR_LEDGER = 5;
 export const EXPLORADOR = "https://stellar.expert/explorer/testnet";
 
@@ -92,7 +92,7 @@ export async function desconectar() {
   await StellarWalletsKit.disconnect();
 }
 
-/// true si la wallet está en Testnet (o si no lo informa).
+/** true si la wallet está en Testnet (o si no lo informa). */
 export async function walletEnTestnet(): Promise<boolean> {
   try {
     const { networkPassphrase } = await StellarWalletsKit.getNetwork();
@@ -137,8 +137,10 @@ export function mensajeDeError(e: unknown): string {
 
 // ---------- Lecturas (simulación, sin firmar) ----------
 
-/// Las lecturas se simulan con una cuenta que existe (el admin del contrato);
-/// no se firman ni se envían.
+/**
+ * Las lecturas se simulan con una cuenta que existe (el admin del contrato);
+ * no se firman ni se envían.
+ */
 const LECTOR: string = contrato.admin;
 
 async function leer<T>(contractId: string, metodo: string, ...args: xdr.ScVal[]): Promise<T> {
@@ -170,7 +172,7 @@ export const lectura = {
 
 const TOPICO_VUELO = xdr.ScVal.scvSymbol("vuelo").toXDR("base64");
 
-/// Últimos vuelos de todos los jugadores, leídos de los eventos del contrato.
+/** Últimos vuelos de todos los jugadores, leídos de los eventos del contrato. */
 export async function vuelosRecientes(desdeLedgers = 2_000): Promise<VueloEnVivo[]> {
   if (!CONTRACT_ID) return [];
   const ultimo = (await server.getLatestLedger()).sequence;
