@@ -203,6 +203,23 @@ impl LumenRocket {
     pub fn top10(env: Env) -> Vec<Puesto> {
         almacen::top10(&env)
     }
+
+    /// Ranking semanal: `atras = 0` es esta semana, `1` la pasada.
+    /// Las anteriores ya se borraron solas (almacenamiento temporal).
+    pub fn top_semana(env: Env, atras: u32) -> Semana {
+        let actual = almacen::semana_actual(&env);
+        let numero = actual.saturating_sub(atras);
+        let top = if atras <= 1 && atras <= actual {
+            almacen::top_semana(&env, numero)
+        } else {
+            Vec::new(&env)
+        };
+        Semana {
+            numero,
+            termina_en: almacen::fin_de_semana(numero),
+            top,
+        }
+    }
 }
 
 /// Resuelve un vuelo: paga si ganó y actualiza perfil, racha, Top 10 e historial.
@@ -254,6 +271,12 @@ fn cerrar_vuelo(env: &Env, jugador: &Address, l: &Lanzamiento, evaporado: bool) 
     }
     if l.escudo {
         p.escudos_usados += 1;
+    }
+    if racha > previa {
+        // Ranking de la semana (temporal): se actualiza con cada racha que crece.
+        let semana = almacen::semana_actual(env);
+        let top = juego::actualizar_top(env, almacen::top_semana(env, semana), jugador, racha);
+        almacen::guardar_top_semana(env, semana, &top);
     }
     if racha > p.mejor_racha {
         p.mejor_racha = racha;
