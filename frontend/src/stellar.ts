@@ -30,13 +30,14 @@ const server = new rpc.Server(RPC_URL);
 
 // ---------- Tipos que devuelve el contrato ----------
 
-export type Lanzamiento = { apuesta: bigint; salida_x100: number; vence_en: number };
+export type Lanzamiento = { apuesta: bigint; salida_x100: number; vence_en: number; escudo: boolean };
 export type Racha = { actual: number; ultimo_ledger: number };
 export type Perfil = {
   mejor_racha: number;
   vuelos: number;
   ganados: number;
   evaporados: number;
+  escudos_usados: number;
   apostado: bigint;
   cobrado: bigint;
 };
@@ -46,9 +47,23 @@ export type Resultado = {
   salida_x100: number;
   explosion_x100: number;
   pago: bigint;
+  reembolso: bigint;
   racha: number;
 };
 export type Puesto = { jugador: string; racha: number };
+export type Semana = { numero: number; termina_en: number; top: Puesto[] };
+export type VueloEnVivo = {
+  id: string;
+  jugador: string;
+  gano: boolean;
+  evaporado: boolean;
+  salida_x100: number;
+  explosion_x100: number;
+  pago: bigint;
+  reembolso: bigint;
+  ledger: number;
+  hash: string;
+};
 export type Config = { admin: string; token: string; apuesta_min: bigint; apuesta_max: bigint };
 
 // ---------- Wallet ----------
@@ -77,24 +92,36 @@ export async function desconectar() {
   await StellarWalletsKit.disconnect();
 }
 
+/// true si la wallet está en Testnet (o si no lo informa).
+export async function walletEnTestnet(): Promise<boolean> {
+  try {
+    const { networkPassphrase } = await StellarWalletsKit.getNetwork();
+    return !networkPassphrase || networkPassphrase === PASSPHRASE;
+  } catch {
+    return true;
+  }
+}
+
 // ---------- Conversión de argumentos ----------
 
 export const arg = {
   direccion: (a: string) => new Address(a).toScVal(),
   i128: (n: bigint) => nativeToScVal(n, { type: "i128" }),
   u32: (n: number) => nativeToScVal(n, { type: "u32" }),
+  bool: (b: boolean) => nativeToScVal(b),
 };
 
 // ---------- Errores legibles ----------
 
 const ERRORES: Record<number, string> = {
-  1: "Esa salida no existe. Elige x1.5, x2, x3, x5 o x10.",
+  1: "La salida tiene que estar entre x1.10 y x50.",
   2: "La apuesta está fuera del mínimo o del máximo.",
   3: "Ya tienes combustible cargado: despega primero.",
   4: "No tienes ningún lanzamiento cargado.",
   5: "La banca no puede cubrir ese premio. Baja la apuesta o la salida.",
   6: "Monto inválido.",
   7: "Límites inválidos.",
+  8: "Tu escudo diario ya se usó. Vuelve a estar disponible 24 h después de activarlo.",
 };
 
 export function mensajeDeError(e: unknown): string {
@@ -129,7 +156,8 @@ export const lectura = {
   saldoXlm: (quien: string) => leer<bigint>(XLM_ID, "balance", arg.direccion(quien)),
   config: () => leer<Config>(CONTRACT_ID, "config"),
   banca: () => leer<bigint>(CONTRACT_ID, "banca"),
-  apuestaMax: (salida: number) => leer<bigint>(CONTRACT_ID, "apuesta_max", arg.u32(salida)),
+  escudo: (quien: string) => leer<number>(CONTRACT_ID, "escudo", arg.direccion(quien)),
+  topSemana: (atras: number) => leer<Semana>(CONTRACT_ID, "top_semana", arg.u32(atras)),
   lanzamiento: async (quien: string) =>
     (await leer<Lanzamiento | null | undefined>(CONTRACT_ID, "lanzamiento", arg.direccion(quien))) ?? null,
   racha: (quien: string) => leer<Racha>(CONTRACT_ID, "racha", arg.direccion(quien)),
@@ -137,6 +165,33 @@ export const lectura = {
   top10: () => leer<Puesto[]>(CONTRACT_ID, "top10"),
   ultimos: () => leer<number[]>(CONTRACT_ID, "ultimos_vuelos"),
 };
+
+// ---------- Eventos: vuelos en vivo ----------
+
+const TOPICO_VUELO = xdr.ScVal.scvSymbol("vuelo").toXDR("base64");
+
+/// Últimos vuelos de todos los jugadores, leídos de los eventos del contrato.
+export async function vuelosRecientes(desdeLedgers = 2_000): Promise<VueloEnVivo[]> {
+  if (!CONTRACT_ID) return [];
+  const ultimo = (await server.getLatestLedger()).sequence;
+  const res = await server.getEvents({
+    startLedger: Math.max(1, ultimo - desdeLedgers),
+    filters: [{ type: "contract", contractIds: [CONTRACT_ID], topics: [[TOPICO_VUELO, "*"]] }],
+    limit: 100,
+  });
+  return res.events
+    .map((e) => {
+      const datos = scValToNative(e.value) as Omit<VueloEnVivo, "id" | "jugador" | "ledger" | "hash">;
+      return {
+        ...datos,
+        id: e.id,
+        jugador: scValToNative(e.topic[1]) as string,
+        ledger: e.ledger,
+        hash: e.txHash,
+      };
+    })
+    .reverse();
+}
 
 // ---------- Escrituras (firma con la wallet) ----------
 
@@ -161,8 +216,8 @@ async function invocar<T>(origen: string, metodo: string, ...args: xdr.ScVal[]):
 }
 
 export const accion = {
-  cargar: (quien: string, apuesta: bigint, salida: number) =>
-    invocar<number>(quien, "cargar", arg.direccion(quien), arg.i128(apuesta), arg.u32(salida)),
+  cargar: (quien: string, apuesta: bigint, salida: number, escudo: boolean) =>
+    invocar<number>(quien, "cargar", arg.direccion(quien), arg.i128(apuesta), arg.u32(salida), arg.bool(escudo)),
   despegar: (quien: string) => invocar<Resultado>(quien, "despegar", arg.direccion(quien)),
 };
 
