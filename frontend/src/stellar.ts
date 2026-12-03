@@ -175,6 +175,47 @@ export const lectura = {
   ultimos: () => leer<number[]>(CONTRACT_ID, "ultimos_vuelos"),
 };
 
+// ---------- TTL real de cada dato en la red ----------
+
+export type DatoTtl = "instancia" | "perfil" | "racha" | "escudo" | "lanzamiento" | "semana";
+
+const durabilidad = (tipo: "temporary" | "persistent") => xdr.ContractDataDurability.fromName(tipo);
+const variante = (nombre: string, valor?: xdr.ScVal) =>
+  xdr.ScVal.scvVec([xdr.ScVal.scvSymbol(nombre), ...(valor ? [valor] : [])]);
+
+function claveContrato(clave: xdr.ScVal, tipo: "temporary" | "persistent") {
+  return xdr.LedgerKey.contractData(
+    new xdr.LedgerKeyContractData({
+      contract: new Address(CONTRACT_ID).toScAddress(),
+      key: clave,
+      durability: durabilidad(tipo),
+    }),
+  );
+}
+
+/**
+ * Último ledger en que vive cada entrada (`liveUntilLedgerSeq`), leído directo
+ * de la red. null = la entrada no existe: nunca se creó o su TTL ya la borró.
+ */
+export async function ttlsEnRed(quien: string | undefined, semana: number | undefined) {
+  const claves: [DatoTtl, xdr.LedgerKey][] = [["instancia", claveContrato(xdr.ScVal.scvLedgerKeyContractInstance(), "persistent")]];
+  if (semana !== undefined) claves.push(["semana", claveContrato(variante("Top", arg.u32(semana)), "temporary")]);
+  if (quien) {
+    const yo = arg.direccion(quien);
+    claves.push(
+      ["perfil", claveContrato(variante("Perfil", yo), "persistent")],
+      ["racha", claveContrato(variante("Racha", yo), "temporary")],
+      ["escudo", claveContrato(variante("Escudo", yo), "temporary")],
+      ["lanzamiento", claveContrato(variante("Lanzamiento", yo), "temporary")],
+    );
+  }
+  const { entries } = await server.getLedgerEntries(...claves.map(([, k]) => k));
+  const vivas = new Map(entries.map((e) => [e.key.toXDR("base64"), e.liveUntilLedgerSeq ?? null]));
+  const resultado: Partial<Record<DatoTtl, number | null>> = {};
+  for (const [dato, k] of claves) resultado[dato] = vivas.get(k.toXDR("base64")) ?? null;
+  return resultado;
+}
+
 // ---------- Eventos: vuelos en vivo ----------
 
 const TOPICO_VUELO = xdr.ScVal.scvSymbol("vuelo").toXDR("base64");

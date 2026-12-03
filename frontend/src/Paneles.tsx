@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react";
-import { Copy, ExternalLink, Flame, Radio, Search, Share2, Trophy, UserRound } from "lucide-react";
+import { Copy, Database, ExternalLink, Flame, Radio, Search, Share2, Trophy, UserRound } from "lucide-react";
 import {
   EXPLORADOR,
   SEG_POR_LEDGER,
@@ -7,6 +7,7 @@ import {
   duracion,
   mult,
   xlm,
+  type DatoTtl,
   type Perfil,
   type Puesto,
   type Racha,
@@ -389,6 +390,62 @@ export function GuiaRapida() {
       >
         Entendido
       </button>
+    </section>
+  );
+}
+
+// ---------- TTL en la red ----------
+
+const DIA = 17_280;
+const DATOS: { id: DatoTtl; nombre: string; tipo: "Temporal" | "Persistente" | "Instancia"; vidaMax: number; vacio: string }[] = [
+  { id: "lanzamiento", nombre: "Combustible", tipo: "Temporal", vidaMax: 900, vacio: "Sin carga: no ocupa la red." },
+  { id: "escudo", nombre: "Uso del escudo", tipo: "Temporal", vidaMax: DIA + 720, vacio: "Sin registro: escudo disponible." },
+  { id: "racha", nombre: "Racha", tipo: "Temporal", vidaMax: DIA + 720, vacio: "Sin racha activa." },
+  { id: "semana", nombre: "Ranking semanal", tipo: "Temporal", vidaMax: 14 * DIA + 720, vacio: "Nadie jugó esta semana." },
+  { id: "perfil", nombre: "Tu récord", tipo: "Persistente", vidaMax: 30 * DIA, vacio: "Todavía no has volado." },
+  { id: "instancia", nombre: "Contrato y Top 10", tipo: "Instancia", vidaMax: 30 * DIA, vacio: "—" },
+];
+
+export function PanelTtlRed({
+  ttls,
+  ledgerAhora,
+  conectado,
+}: {
+  ttls: Partial<Record<DatoTtl, number | null>>;
+  ledgerAhora: number;
+  conectado: boolean;
+}) {
+  const visibles = DATOS.filter((d) => d.id in ttls);
+  return (
+    <section className="tarjeta ttl-red">
+      <h2>
+        <Database size={15} /> TTL en la red, en vivo
+      </h2>
+      <p className="detalle">
+        Cuánto le queda a cada dato antes de que la red lo borre (temporal) o lo archive (persistente). Se lee con{" "}
+        <code>getLedgerEntries</code>; el contrato igual verifica sus propios vencimientos.
+      </p>
+      <div className="celdas-ttl">
+        {visibles.map((d) => {
+          const hasta = ttls[d.id];
+          const restante = hasta ? (hasta - ledgerAhora) * SEG_POR_LEDGER : 0;
+          const pct = hasta ? Math.max(2, Math.min(100, ((hasta - ledgerAhora) / d.vidaMax) * 100)) : 0;
+          return (
+            <div key={d.id} className={`celda-ttl ${hasta ? "" : "vacia"}`}>
+              <div className="celda-cabeza">
+                <span>{d.nombre}</span>
+                <span className={`tipo ${d.tipo.toLowerCase()}`}>{d.tipo}</span>
+              </div>
+              <strong>{hasta ? duracion(restante) : "No existe"}</strong>
+              <div className="ttl-barra">
+                <div className="ttl-relleno verde" style={{ width: `${pct}%` }} />
+              </div>
+              <small>{hasta ? `Vive hasta el ledger ${hasta.toLocaleString("es")}` : d.vacio}</small>
+            </div>
+          );
+        })}
+      </div>
+      {!conectado && <p className="detalle chico">Conecta tu wallet para ver también tus datos.</p>}
     </section>
   );
 }
