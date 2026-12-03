@@ -38,6 +38,7 @@ Además del vuelo:
 - **Rankings.** Top 10 de rachas de esta semana, de la anterior y de todos los tiempos.
 - **En vivo.** Los vuelos de todos los jugadores, leídos de los eventos del contrato.
 - **Verificación.** Cada resultado enlaza la transacción donde se fijó la explosión y la del despegue.
+- **Vuelo de práctica.** Mismo sorteo que el contrato, local y sin XLM, para probar sin wallet.
 - Logros, repetir vuelo, compartir y sonido opcional.
 
 ### Probabilidades
