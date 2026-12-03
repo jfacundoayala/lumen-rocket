@@ -116,7 +116,7 @@ function textoCompartir(r: Resultado): string {
 
 function Compartir({ r }: { r: Resultado }) {
   const [copiado, setCopiado] = useState(false);
-  const url = window.location.origin;
+  const url = window.location.origin + import.meta.env.BASE_URL;
   const texto = textoCompartir(r);
   async function copiar() {
     try {
