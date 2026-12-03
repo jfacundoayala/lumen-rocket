@@ -229,22 +229,47 @@ export async function ttlsEnRed(quien: string | undefined, semana: number | unde
 const TOPICO_VUELO = xdr.ScVal.scvSymbol("vuelo").toXDR("base64");
 const TOPICO_GANANCIA = xdr.ScVal.scvSymbol("ganancia").toXDR("base64");
 
+const FILTROS: rpc.Api.EventFilter[] = [
+  { type: "contract", contractIds: [CONTRACT_ID], topics: [[TOPICO_VUELO, "*"]] },
+  { type: "contract", contractIds: [CONTRACT_ID], topics: [[TOPICO_GANANCIA]] },
+];
+const MAX_EVENTOS = 100;
+
+/** El cursor de getEvents codifica el ledger en los 32 bits altos de su primera parte. */
+const ledgerDelCursor = (cursor: string) => Number(BigInt(cursor.split("-")[0]) >> 32n);
+
 /**
- * Vuelos de todos los jugadores y envíos a la tesorería, leídos de los eventos
- * del contrato. El más reciente primero.
+ * Lectura incremental. La primera llamada recorre toda la ventana que guarda el
+ * RPC (unos días en Testnet) y las siguientes siguen desde el último cursor, así
+ * el panel nunca queda vacío por un rato sin jugadas y cada refresco cuesta una
+ * sola consulta.
  */
-export async function eventosRecientes(desdeLedgers = 2_000): Promise<EventoEnVivo[]> {
+const lector: { cursor?: string; eventos: rpc.Api.EventResponse[]; enCurso?: Promise<void> } = { eventos: [] };
+
+async function avanzarLector() {
+  let pagina: rpc.Api.GetEventsResponse;
+  if (lector.cursor) {
+    pagina = await server.getEvents({ cursor: lector.cursor, filters: FILTROS, limit: 200 });
+  } else {
+    const { oldestLedger } = await server.getHealth();
+    // La ventana se corre mientras consultamos: ~10 minutos de margen evitan pedir un ledger ya podado.
+    pagina = await server.getEvents({ startLedger: oldestLedger + 120, filters: FILTROS, limit: 200 });
+  }
+  // El RPC recorre un tramo de ledgers por consulta: se sigue hasta alcanzar el último.
+  for (let i = 0; ; i++) {
+    lector.eventos = lector.eventos.concat(pagina.events).slice(-MAX_EVENTOS);
+    lector.cursor = pagina.cursor;
+    if (i >= 30 || ledgerDelCursor(pagina.cursor) >= pagina.latestLedger) break;
+    pagina = await server.getEvents({ cursor: pagina.cursor, filters: FILTROS, limit: 200 });
+  }
+}
+
+/** Vuelos de todos los jugadores y envíos a la tesorería. El más reciente primero. */
+export async function eventosRecientes(): Promise<EventoEnVivo[]> {
   if (!CONTRACT_ID) return [];
-  const ultimo = (await server.getLatestLedger()).sequence;
-  const res = await server.getEvents({
-    startLedger: Math.max(1, ultimo - desdeLedgers),
-    filters: [
-      { type: "contract", contractIds: [CONTRACT_ID], topics: [[TOPICO_VUELO, "*"]] },
-      { type: "contract", contractIds: [CONTRACT_ID], topics: [[TOPICO_GANANCIA]] },
-    ],
-    limit: 100,
-  });
-  return res.events
+  lector.enCurso ??= avanzarLector().finally(() => (lector.enCurso = undefined));
+  await lector.enCurso;
+  return lector.eventos
     .map((e): EventoEnVivo => {
       const base = { id: e.id, ledger: e.ledger, hash: e.txHash };
       if (e.topic[0].toXDR("base64") === TOPICO_GANANCIA) {
