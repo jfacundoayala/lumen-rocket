@@ -1,6 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Cohete, type Vuelo } from "./Cohete";
 import {
+  BarraTtl,
+  GuiaRapida,
+  PanelEnVivo,
+  PanelRacha,
+  PanelRanking,
+  PanelRecord,
+  ResultadoVuelo,
+} from "./Paneles";
+import {
   CONTRACT_ID,
   EXPLORADOR,
   SEG_POR_LEDGER,
@@ -14,6 +23,8 @@ import {
   lectura,
   mensajeDeError,
   mult,
+  vuelosRecientes,
+  walletEnTestnet,
   xlm,
   type Config,
   type Lanzamiento,
@@ -21,26 +32,35 @@ import {
   type Puesto,
   type Racha,
   type Resultado,
+  type Semana,
+  type VueloEnVivo,
 } from "./stellar";
 
-const SALIDAS = [150, 200, 300, 500, 1000];
-const VENTANA_LANZAMIENTO = 180; // ledgers (15 min), igual que en el contrato
-const VENTANA_RACHA = 17_280; // ledgers (24 h)
-const VIDA_PERFIL_DIAS = 30;
+// Mismos valores que el contrato.
+const SALIDA_MIN = 110;
+const SALIDA_MAX = 5_000;
+const RAPIDAS = [150, 200, 300, 500, 1000, 2500];
+const VENTANA_LANZAMIENTO = 180; // ledgers (15 min)
+const VENTANA_ESCUDO = 17_280; // ledgers (24 h)
+const TOPE_BANCA_PCT = 5n;
 
 type Fase = "libre" | "cargando" | "despegando" | "volando";
 
 export default function App() {
   const [direccion, setDireccion] = useState<string>();
+  const [redOk, setRedOk] = useState(true);
   const [fase, setFase] = useState<Fase>("libre");
   const [error, setError] = useState("");
   const [aviso, setAviso] = useState("");
 
   // Estado global del contrato
   const [config, setConfig] = useState<Config>();
+  const [banca, setBanca] = useState<bigint>();
   const [top, setTop] = useState<Puesto[]>([]);
+  const [semana, setSemana] = useState<Semana>();
+  const [pasada, setPasada] = useState<Semana>();
   const [ultimos, setUltimos] = useState<number[]>([]);
-  const [maximos, setMaximos] = useState<Record<number, bigint>>({});
+  const [enVivo, setEnVivo] = useState<VueloEnVivo[]>([]);
   // Ledger actual + reloj local para interpolar entre lecturas
   const [ledger, setLedger] = useState<{ seq: number; en: number }>({ seq: 0, en: Date.now() });
   const [ahora, setAhora] = useState(Date.now());
@@ -50,15 +70,18 @@ export default function App() {
   const [lanzamiento, setLanzamiento] = useState<Lanzamiento | null>(null);
   const [racha, setRacha] = useState<Racha>();
   const [perfil, setPerfil] = useState<Perfil>();
+  const [escudoVuelve, setEscudoVuelve] = useState(0);
 
   // Formulario
   const [apuestaTxt, setApuestaTxt] = useState("1");
-  const [salida, setSalida] = useState(200);
+  const [salidaTxt, setSalidaTxt] = useState("2");
+  const [usarEscudo, setUsarEscudo] = useState(false);
 
   // Vuelo en pantalla
   const [vuelo, setVuelo] = useState<Vuelo | null>(null);
   const [resultado, setResultado] = useState<Resultado | null>(null);
-  const [ultimoHash, setUltimoHash] = useState("");
+  const [hashCarga, setHashCarga] = useState<string>();
+  const [hashDespegue, setHashDespegue] = useState<string>();
   // El resultado se guarda aquí mientras corre la animación.
   const pendiente = useRef<Resultado | null>(null);
 
@@ -69,54 +92,97 @@ export default function App() {
   const refrescarGlobal = useCallback(async () => {
     if (!CONTRACT_ID) return;
     try {
-      const [c, t, u, seq, ...maxs] = await Promise.all([
+      const [c, b, t, s0, s1, u, seq] = await Promise.all([
         lectura.config(),
+        lectura.banca(),
         lectura.top10(),
+        lectura.topSemana(0),
+        lectura.topSemana(1),
         lectura.ultimos(),
         lectura.ledger(),
-        ...SALIDAS.map((s) => lectura.apuestaMax(s)),
       ]);
       setConfig(c);
+      setBanca(b);
       setTop(t);
+      setSemana(s0);
+      setPasada(s1);
       setUltimos(u);
       setLedger({ seq, en: Date.now() });
-      setMaximos(Object.fromEntries(SALIDAS.map((s, i) => [s, maxs[i]])));
     } catch (e) {
       setError(mensajeDeError(e));
     }
   }, []);
 
+  const refrescarEnVivo = useCallback(async () => {
+    try {
+      setEnVivo(await vuelosRecientes());
+    } catch {
+      // Los eventos son un extra: si el RPC falla, el juego sigue.
+    }
+  }, []);
+
   const refrescarJugador = useCallback(async (quien?: string) => {
     if (!quien || !CONTRACT_ID) return;
-    const [s, l, r, p] = await Promise.all([
+    const [s, l, r, p, e] = await Promise.all([
       lectura.saldoXlm(quien).catch(() => null),
       lectura.lanzamiento(quien),
       lectura.racha(quien),
       lectura.perfil(quien),
+      lectura.escudo(quien),
     ]);
     setSaldo(s);
     setLanzamiento(l);
     setRacha(r);
     setPerfil(p);
-    if (l) setSalida(l.salida_x100);
+    setEscudoVuelve(e);
+    if (e !== 0) setUsarEscudo(false);
+    if (l) setSalidaTxt(String(l.salida_x100 / 100));
   }, []);
 
   useEffect(() => iniciarWallet(setDireccion), []);
 
   useEffect(() => {
     refrescarGlobal();
-    const id = setInterval(refrescarGlobal, 20_000);
-    return () => clearInterval(id);
-  }, [refrescarGlobal]);
+    refrescarEnVivo();
+    const a = setInterval(refrescarGlobal, 20_000);
+    const b = setInterval(refrescarEnVivo, 10_000);
+    return () => {
+      clearInterval(a);
+      clearInterval(b);
+    };
+  }, [refrescarGlobal, refrescarEnVivo]);
 
   useEffect(() => {
+    if (!direccion) return;
     refrescarJugador(direccion).catch((e) => setError(mensajeDeError(e)));
+    walletEnTestnet().then(setRedOk);
+    setHashCarga(localStorage.getItem(`lr:carga:${direccion}`) ?? undefined);
   }, [direccion, refrescarJugador]);
 
   useEffect(() => {
     const id = setInterval(() => setAhora(Date.now()), 1000);
     return () => clearInterval(id);
   }, []);
+
+  // ---------- Formulario ----------
+
+  const apuesta = useMemo(() => aStroops(apuestaTxt), [apuestaTxt]);
+  const salida = useMemo(() => aSalida(salidaTxt), [salidaTxt]);
+  const salidaValida = salida !== null && salida >= SALIDA_MIN && salida <= SALIDA_MAX;
+  const maximo = useMemo(() => {
+    if (!config || banca === undefined || !salidaValida) return undefined;
+    const porBanca = (((banca * TOPE_BANCA_PCT) / 100n) * 100n) / BigInt(salida!);
+    return porBanca < config.apuesta_max ? porBanca : config.apuesta_max;
+  }, [config, banca, salida, salidaValida]);
+
+  const problema = (() => {
+    if (!salidaValida) return "El multiplicador tiene que estar entre x1.10 y x50.";
+    if (apuesta === null) return "Escribe una apuesta válida.";
+    if (config && apuesta < config.apuesta_min) return `La apuesta mínima es ${xlm(config.apuesta_min, 0)} XLM.`;
+    if (maximo !== undefined && apuesta > maximo) return `Con ${mult(salida!)} la apuesta máxima ahora es ${xlm(maximo)} XLM.`;
+    if (saldo !== null && apuesta > saldo) return "No te alcanza el saldo.";
+    return "";
+  })();
 
   // ---------- Acciones ----------
 
@@ -138,28 +204,21 @@ export default function App() {
     setPerfil(undefined);
   }
 
-  const apuesta = useMemo(() => aStroops(apuestaTxt), [apuestaTxt]);
-  const maxSalida = maximos[salida];
-  const problemaApuesta = (() => {
-    if (apuesta === null) return "Escribe una apuesta válida.";
-    if (config && apuesta < config.apuesta_min) return `La apuesta mínima es ${xlm(config.apuesta_min, 0)} XLM.`;
-    if (maxSalida !== undefined && apuesta > maxSalida)
-      return `Con ${mult(salida)} la apuesta máxima ahora es ${xlm(maxSalida)} XLM.`;
-    if (saldo !== null && apuesta > saldo) return "No te alcanza el saldo.";
-    return "";
-  })();
-
   async function onCargar() {
-    if (!direccion || apuesta === null || problemaApuesta) return;
+    if (!direccion || apuesta === null || !salidaValida || problema) return;
     setError("");
     setAviso("");
     setResultado(null);
     setVuelo(null);
+    setHashDespegue(undefined);
     setFase("cargando");
     try {
-      const { hash } = await accion.cargar(direccion, apuesta, salida);
-      setUltimoHash(hash);
-      setAviso("⛽ Combustible cargado. Tienes 15 minutos para despegar.");
+      const { hash } = await accion.cargar(direccion, apuesta, salida!, usarEscudo);
+      setHashCarga(hash);
+      localStorage.setItem(`lr:carga:${direccion}`, hash);
+      setAviso(
+        `⛽ Combustible cargado${usarEscudo ? " con escudo 🛡️" : ""}. El punto de explosión ya está sorteado. Tienes 15 minutos para despegar.`,
+      );
       await Promise.all([refrescarJugador(direccion), refrescarGlobal()]);
     } catch (e) {
       setError(mensajeDeError(e));
@@ -175,7 +234,7 @@ export default function App() {
     setFase("despegando");
     try {
       const { valor, hash } = await accion.despegar(direccion);
-      setUltimoHash(hash);
+      setHashDespegue(hash);
       if (valor.evaporado) {
         setResultado(valor);
         setFase("libre");
@@ -183,10 +242,9 @@ export default function App() {
         return;
       }
       setResultado(null);
+      pendiente.current = valor;
       setVuelo({ explosion_x100: valor.explosion_x100, salida_x100: valor.salida_x100, gano: valor.gano });
       setFase("volando");
-      // El resultado se muestra cuando termina la animación (alTerminarVuelo).
-      pendiente.current = valor;
     } catch (e) {
       setError(mensajeDeError(e));
       setFase("libre");
@@ -196,16 +254,17 @@ export default function App() {
   async function alTerminarVuelo() {
     setResultado(pendiente.current);
     setFase("libre");
-    await Promise.all([refrescarJugador(direccion), refrescarGlobal()]);
+    await Promise.all([refrescarJugador(direccion), refrescarGlobal(), refrescarEnVivo()]);
   }
 
   // ---------- TTL a la vista ----------
 
   const restanteLanzamiento = lanzamiento ? (lanzamiento.vence_en - ledgerAhora) * SEG_POR_LEDGER : 0;
   const evaporado = lanzamiento !== null && restanteLanzamiento < 0;
-  const rachaVence = racha && racha.actual > 0 ? (racha.ultimo_ledger + VENTANA_RACHA - ledgerAhora) * SEG_POR_LEDGER : 0;
+  const escudoRestante = escudoVuelve ? (escudoVuelve - ledgerAhora) * SEG_POR_LEDGER : 0;
+  const escudoListo = escudoVuelve === 0 || escudoRestante <= 0;
 
-  const salidaVisible = lanzamiento?.salida_x100 ?? salida;
+  const salidaVisible = lanzamiento?.salida_x100 ?? (salidaValida ? salida! : 200);
   const ocupado = fase !== "libre";
 
   return (
@@ -236,7 +295,14 @@ export default function App() {
         </div>
       </header>
 
+      <GuiaRapida />
+
       {!CONTRACT_ID && <div className="alerta">El contrato todavía no está configurado en este sitio.</div>}
+      {direccion && !redOk && (
+        <div className="alerta">
+          Tu wallet no está en <strong>Testnet</strong>. Cambia la red en la wallet y recarga la página.
+        </div>
+      )}
       {direccion && saldo === null && (
         <div className="alerta">
           Tu cuenta no tiene fondos en Testnet.{" "}
@@ -249,49 +315,87 @@ export default function App() {
 
       <main className="grilla">
         <section className="tarjeta juego">
-          <Cohete vuelo={vuelo} salida_x100={salidaVisible} cargado={!!lanzamiento && !evaporado} alTerminar={alTerminarVuelo} />
+          <Cohete
+            vuelo={vuelo}
+            salida_x100={salidaVisible}
+            cargado={!!lanzamiento && !evaporado}
+            alTerminar={alTerminarVuelo}
+          />
 
-          {resultado && <ResultadoVuelo r={resultado} />}
+          {resultado && <ResultadoVuelo r={resultado} hashCarga={hashCarga} hashDespegue={hashDespegue} />}
           {aviso && !resultado && <div className="aviso">{aviso}</div>}
           {error && <div className="error">{error}</div>}
 
           {!lanzamiento ? (
             <div className="controles">
-              <label className="campo">
-                <span>Apuesta (XLM)</span>
-                <input
-                  inputMode="decimal"
-                  value={apuestaTxt}
-                  onChange={(e) => setApuestaTxt(e.target.value)}
-                  disabled={ocupado}
-                />
-              </label>
-              <div className="campo">
-                <span>¿En qué multiplicador saltas?</span>
-                <div className="salidas">
-                  {SALIDAS.map((s) => (
-                    <button
-                      key={s}
-                      className={`salida ${s === salida ? "activa" : ""}`}
-                      onClick={() => setSalida(s)}
+              <div className="fila">
+                <label className="campo">
+                  <span>Apuesta (XLM)</span>
+                  <input
+                    inputMode="decimal"
+                    value={apuestaTxt}
+                    onChange={(e) => setApuestaTxt(e.target.value)}
+                    disabled={ocupado}
+                  />
+                </label>
+                <label className="campo">
+                  <span>Saltas en (x1.10 a x50)</span>
+                  <div className="con-prefijo">
+                    <span>x</span>
+                    <input
+                      inputMode="decimal"
+                      value={salidaTxt}
+                      onChange={(e) => setSalidaTxt(e.target.value)}
                       disabled={ocupado}
-                    >
-                      <strong>{mult(s).replace(".00", "")}</strong>
-                      <small>{(9700 / s).toFixed(1)} %</small>
-                    </button>
-                  ))}
-                </div>
+                    />
+                  </div>
+                </label>
               </div>
+              <div className="salidas">
+                {RAPIDAS.map((s) => (
+                  <button
+                    key={s}
+                    className={`salida ${s === salida ? "activa" : ""}`}
+                    onClick={() => setSalidaTxt(String(s / 100))}
+                    disabled={ocupado}
+                  >
+                    <strong>x{s / 100}</strong>
+                    <small>{(9700 / s).toFixed(1)} %</small>
+                  </button>
+                ))}
+              </div>
+
+              <label className={`escudo ${escudoListo ? "" : "gastado"}`}>
+                <input
+                  type="checkbox"
+                  checked={usarEscudo}
+                  onChange={(e) => setUsarEscudo(e.target.checked)}
+                  disabled={ocupado || !escudoListo || !direccion}
+                />
+                <span>
+                  🛡️ <strong>Escudo diario</strong>:{" "}
+                  {escudoListo
+                    ? "si el cohete explota antes de tu salida, recuperas la mitad. Uno cada 24 h."
+                    : `ya lo usaste. Vuelve en ${duracion(escudoRestante)}.`}
+                </span>
+              </label>
+
               <p className="detalle">
-                Si el cohete llega a {mult(salida)} cobras{" "}
-                <strong>{apuesta !== null ? xlm((apuesta * BigInt(salida)) / 100n) : "—"} XLM</strong>. Chance de
-                llegar: {(9700 / salida).toFixed(1)} %.
+                {salidaValida ? (
+                  <>
+                    Si el cohete llega a {mult(salida!)} cobras{" "}
+                    <strong>{apuesta !== null ? xlm((apuesta * BigInt(salida!)) / 100n) : "—"} XLM</strong>. Chance de
+                    llegar: {(9700 / salida!).toFixed(1)} %.
+                  </>
+                ) : (
+                  "Elige un multiplicador entre x1.10 y x50."
+                )}
               </p>
-              {problemaApuesta && direccion && <p className="detalle rojo">{problemaApuesta}</p>}
+              {problema && direccion && <p className="detalle rojo">{problema}</p>}
               <button
                 className="boton grande"
                 onClick={direccion ? onCargar : onConectar}
-                disabled={ocupado || (!!direccion && (!!problemaApuesta || !CONTRACT_ID))}
+                disabled={ocupado || (!!direccion && (!!problema || !CONTRACT_ID || !redOk))}
               >
                 {fase === "cargando" ? "Firmando…" : direccion ? "⛽ Cargar combustible" : "Conecta tu wallet para jugar"}
               </button>
@@ -300,8 +404,8 @@ export default function App() {
             <div className="controles">
               <p className="detalle">
                 Cargaste <strong>{xlm(lanzamiento.apuesta)} XLM</strong> con salida{" "}
-                <strong>{mult(lanzamiento.salida_x100)}</strong>. El punto de explosión ya está sorteado y guardado en
-                secreto.
+                <strong>{mult(lanzamiento.salida_x100)}</strong>
+                {lanzamiento.escudo && " y escudo 🛡️"}. El punto de explosión ya está sorteado y guardado en secreto.
               </p>
               <BarraTtl
                 titulo={evaporado ? "El combustible se evaporó" : "Combustible (almacenamiento temporal)"}
@@ -321,90 +425,16 @@ export default function App() {
             </div>
           )}
 
-          {ultimoHash && (
-            <a className="enlace-tx" href={`${EXPLORADOR}/tx/${ultimoHash}`} target="_blank" rel="noreferrer">
-              Ver última transacción ↗
-            </a>
+          {!escudoListo && direccion && !lanzamiento && (
+            <BarraTtl titulo="🛡️ Escudo recargándose (temporal)" restante={escudoRestante} total={VENTANA_ESCUDO * SEG_POR_LEDGER} />
           )}
         </section>
 
         <aside className="lateral">
-          <section className="tarjeta">
-            <h2>🔥 Tu racha</h2>
-            {direccion ? (
-              <>
-                <p className="numero">{racha?.actual ?? 0}</p>
-                <p className="detalle">Vuelos ganados seguidos con salida x2 o más.</p>
-                {racha && racha.actual > 0 && (
-                  <BarraTtl titulo="Se apaga si no juegas" restante={rachaVence} total={VENTANA_RACHA * SEG_POR_LEDGER} />
-                )}
-              </>
-            ) : (
-              <p className="detalle">Conecta tu wallet para ver tu racha.</p>
-            )}
-          </section>
-
-          <section className="tarjeta">
-            <h2>🏅 Tu récord</h2>
-            {perfil && perfil.vuelos > 0 ? (
-              <>
-                <dl className="stats">
-                  <dt>Mejor racha</dt>
-                  <dd>{perfil.mejor_racha}</dd>
-                  <dt>Vuelos</dt>
-                  <dd>{perfil.vuelos}</dd>
-                  <dt>Ganados</dt>
-                  <dd>{perfil.ganados}</dd>
-                  <dt>Evaporados</dt>
-                  <dd>{perfil.evaporados}</dd>
-                  <dt>Apostado</dt>
-                  <dd>{xlm(perfil.apostado)} XLM</dd>
-                  <dt>Cobrado</dt>
-                  <dd>{xlm(perfil.cobrado)} XLM</dd>
-                </dl>
-                <p className="detalle chico">
-                  Almacenamiento persistente: vive {VIDA_PERFIL_DIAS} días desde tu última jugada. Si no vuelves, se
-                  archiva (no se borra) y se restaura solo cuando juegas otra vez.
-                </p>
-              </>
-            ) : (
-              <p className="detalle">{direccion ? "Todavía no volaste." : "Conecta tu wallet."}</p>
-            )}
-          </section>
-
-          <section className="tarjeta">
-            <h2>🏆 Top 10 rachas</h2>
-            {top.length ? (
-              <ol className="top">
-                {top.map((p, i) => (
-                  <li key={p.jugador} className={p.jugador === direccion ? "yo" : ""}>
-                    <span>
-                      {i + 1}. {corta(p.jugador)}
-                      {p.jugador === direccion && " (tú)"}
-                    </span>
-                    <strong>{p.racha}</strong>
-                  </li>
-                ))}
-              </ol>
-            ) : (
-              <p className="detalle">Nadie todavía. ¡Puedes ser el primero!</p>
-            )}
-          </section>
-
-          <section className="tarjeta">
-            <h2>📡 Últimos vuelos</h2>
-            {ultimos.length ? (
-              <div className="ultimos">
-                {ultimos.map((u, i) => (
-                  <span key={i} className={`vuelo ${u < 200 ? "bajo" : u >= 1000 ? "alto" : "medio"}`}>
-                    {mult(u)}
-                  </span>
-                ))}
-              </div>
-            ) : (
-              <p className="detalle">Todavía no despegó ningún cohete.</p>
-            )}
-          </section>
+          <PanelRacha conectado={!!direccion} racha={racha} ledgerAhora={ledgerAhora} />
+          <PanelEnVivo vuelos={enVivo} ultimos={ultimos} yo={direccion} />
+          <PanelRanking semana={semana} pasada={pasada} historico={top} yo={direccion} ledgerAhora={ledgerAhora} />
+          <PanelRecord conectado={!!direccion} perfil={perfil} />
         </aside>
       </main>
 
@@ -412,12 +442,12 @@ export default function App() {
         <h2>Cómo se juega</h2>
         <ol>
           <li>
-            <strong>Carga combustible:</strong> apuesta XLM de Testnet y elige en qué multiplicador saltar (x1.5, x2,
-            x3, x5 o x10). El contrato sortea en secreto dónde explota el cohete.
+            <strong>Carga combustible:</strong> apuesta XLM de Testnet y elige en qué multiplicador saltar, de x1.10 a
+            x50. El contrato sortea en secreto dónde explota el cohete.
           </li>
           <li>
             <strong>Despega:</strong> si el cohete llega a tu multiplicador antes de explotar, cobras apuesta ×
-            multiplicador. Si explota antes, pierdes la apuesta.
+            multiplicador. Si explota antes, pierdes la apuesta (o la mitad, si activaste tu escudo).
           </li>
           <li>
             <strong>Tienes 15 minutos</strong> para despegar. Si no, el combustible se evapora y la apuesta queda en la
@@ -430,15 +460,23 @@ export default function App() {
             <strong>Combustible</strong> (temporal): dura 15 minutos y luego se borra solo de la red.
           </li>
           <li>
+            <strong>Escudo</strong> (temporal): cuando lo usas queda registrado 24 h; al vencer, el registro desaparece
+            y el escudo vuelve.
+          </li>
+          <li>
             <strong>Racha</strong> (temporal): se apaga si pasan 24 h sin jugar. Cada vuelo la renueva.
+          </li>
+          <li>
+            <strong>Ranking semanal</strong> (temporal): vive hasta el final de la semana siguiente y después se borra
+            solo.
           </li>
           <li>
             <strong>Récord</strong> (persistente): se extiende 30 días cada vez que juegas. Si dejas de jugar, se
             archiva y vuelve cuando regresas.
           </li>
           <li>
-            <strong>Top 10, últimos vuelos y configuración</strong> (instancia): viven con el contrato y se extienden en
-            cada jugada.
+            <strong>Top histórico, últimos vuelos y configuración</strong> (instancia): viven con el contrato y se
+            extienden en cada jugada.
           </li>
         </ul>
         <p className="detalle chico">
@@ -454,47 +492,17 @@ export default function App() {
   );
 }
 
-function ResultadoVuelo({ r }: { r: Resultado }) {
-  if (r.evaporado)
-    return (
-      <div className="resultado perdio">
-        💨 El combustible se evaporó antes de despegar. La apuesta quedó en la banca.
-      </div>
-    );
-  if (r.gano)
-    return (
-      <div className="resultado gano">
-        🎉 ¡Ganaste <strong>{xlm(r.pago)} XLM</strong>! Saltaste en {mult(r.salida_x100)} y el cohete explotó en{" "}
-        {mult(r.explosion_x100)}.{r.racha > 0 && ` Racha: ${r.racha} 🔥`}
-      </div>
-    );
-  return (
-    <div className="resultado perdio">
-      💥 El cohete explotó en {mult(r.explosion_x100)}, antes de tu salida {mult(r.salida_x100)}. ¡Otra vez será!
-    </div>
-  );
-}
-
-function BarraTtl({ titulo, restante, total, urgente }: { titulo: string; restante: number; total: number; urgente?: boolean }) {
-  const pct = Math.max(0, Math.min(100, (restante / total) * 100));
-  const nivel = pct < 20 ? "rojo" : pct < 50 ? "amarillo" : "verde";
-  return (
-    <div className={`ttl ${urgente ? "urgente" : ""}`}>
-      <div className="ttl-titulo">
-        <span>{titulo}</span>
-        <strong>{restante > 0 ? duracion(restante) : "vencido"}</strong>
-      </div>
-      <div className="ttl-barra">
-        <div className={`ttl-relleno ${nivel}`} style={{ width: `${pct}%` }} />
-      </div>
-    </div>
-  );
-}
-
 /// "1,5" o "1.5" → stroops. null si no es un número válido.
 function aStroops(txt: string): bigint | null {
   const limpio = txt.trim().replace(",", ".");
   if (!/^\d+(\.\d{0,7})?$/.test(limpio)) return null;
   const [ent, dec = ""] = limpio.split(".");
   return BigInt(ent) * STROOPS + BigInt(dec.padEnd(7, "0"));
+}
+
+/// "2.5" o "2,5" → 250 (centésimas). null si no es válido.
+function aSalida(txt: string): number | null {
+  const limpio = txt.trim().replace(",", ".").replace(/^x/i, "");
+  if (!/^\d+(\.\d{0,2})?$/.test(limpio)) return null;
+  return Math.round(Number(limpio) * 100);
 }
