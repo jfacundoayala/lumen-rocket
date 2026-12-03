@@ -125,7 +125,14 @@ const ERRORES: Record<number, string> = {
 };
 
 export function mensajeDeError(e: unknown): string {
-  const texto = e instanceof Error ? e.message : String(e);
+  // Las wallets del kit rechazan con objetos { code, message }, no con Error.
+  const texto =
+    e instanceof Error
+      ? e.message
+      : typeof e === "object" && e !== null && "message" in e
+        ? String((e as { message: unknown }).message)
+        : String(e);
+  if (!texto || texto === "[object Object]") return "La wallet no respondió. Revisa que esté desbloqueada.";
   const m = texto.match(/Error\(Contract, #(\d+)\)/);
   if (m && ERRORES[Number(m[1])]) return ERRORES[Number(m[1])];
   if (/reject|declin|cancel|denied/i.test(texto)) return "Cancelaste la firma en la wallet.";
