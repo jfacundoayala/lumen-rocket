@@ -59,12 +59,14 @@ Toda decisión de vida útil vive en `almacen.rs`. Las reglas de `juego.rs` no c
 |---|---|
 | `stellar.ts` | Única capa que habla con la red: RPC, wallet, lecturas simuladas y envío de transacciones. |
 | `App.tsx` | Estado de la pantalla y flujo cargar → despegar. |
-| `Cohete.tsx` | Animación del vuelo y efectos de tensión. |
-| `Paneles.tsx` | Racha, récord, rankings, vuelos en vivo, resultado y guía. |
+| `Cohete.tsx` | Escena del vuelo en canvas: curva, estela, explosión y paralaje. |
+| `Paneles.tsx` | Racha, récord, rankings, vuelos en vivo, TTL en la red, resultado y guía. |
 | `Logros.tsx` | Logros derivados del perfil on-chain. |
 | `sonido.ts` | Efectos con Web Audio, apagados por defecto. |
 
-Las lecturas se hacen simulando transacciones contra el RPC, sin firma ni costo. Los vuelos en vivo salen de `getEvents` filtrando el evento `vuelo`.
+Las lecturas se hacen simulando transacciones contra el RPC, sin firma ni costo. Los vuelos en vivo salen de `getEvents` filtrando el evento `vuelo`. El TTL de cada entrada se lee con `getLedgerEntries`, armando las mismas claves que usa el contrato (`ClaveJugador`, `ClaveSemana` y la instancia).
+
+El vuelo de práctica reproduce el sorteo del contrato en el navegador (`97.000.000 / r`) sin tocar la red.
 
 ## Decisiones
 
