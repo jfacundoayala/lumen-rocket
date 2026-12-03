@@ -12,6 +12,8 @@ Un crash game donde cada regla, cada XLM y cada explosión viven en la cadena.
 
 ### [Despegar ahora →](https://jfacundoayala.github.io/lumen-rocket/)
 
+<img src="docs/img/vuelo.png" width="640" alt="Vuelo en Lumen Rocket con salida en x2 y el cohete siguiendo hasta x5.20" />
+
 </div>
 
 Cargas combustible con XLM, marcas el multiplicador al que quieres llegar y aprietas despegar. La curva trepa, el pulso se acelera y en algún punto el cohete revienta. Si para entonces ya pasó tu marca, cobras. Si no, la banca se queda con la apuesta.
