@@ -429,19 +429,28 @@ export function PanelTtlRed({
       <div className="celdas-ttl">
         {visibles.map((d) => {
           const hasta = ttls[d.id];
-          const restante = hasta ? (hasta - ledgerAhora) * SEG_POR_LEDGER : 0;
-          const pct = hasta ? Math.max(2, Math.min(100, ((hasta - ledgerAhora) / d.vidaMax) * 100)) : 0;
+          // Un persistente vencido queda archivado y la próxima jugada lo restaura sola.
+          const archivado = !!hasta && hasta < ledgerAhora && d.tipo === "Persistente";
+          const vivo = !!hasta && hasta >= ledgerAhora;
+          const restante = vivo ? (hasta - ledgerAhora) * SEG_POR_LEDGER : 0;
+          const pct = vivo ? Math.max(2, Math.min(100, ((hasta - ledgerAhora) / d.vidaMax) * 100)) : 0;
           return (
-            <div key={d.id} className={`celda-ttl ${hasta ? "" : "vacia"}`}>
+            <div key={d.id} className={`celda-ttl ${vivo ? "" : "vacia"}`}>
               <div className="celda-cabeza">
                 <span>{d.nombre}</span>
                 <span className={`tipo ${d.tipo.toLowerCase()}`}>{d.tipo}</span>
               </div>
-              <strong>{hasta ? duracion(restante) : "No existe"}</strong>
+              <strong>{vivo ? duracion(restante) : archivado ? "Archivado" : "No existe"}</strong>
               <div className="ttl-barra">
                 <div className="ttl-relleno verde" style={{ width: `${pct}%` }} />
               </div>
-              <small>{hasta ? `Vive hasta el ledger ${hasta.toLocaleString("es")}` : d.vacio}</small>
+              <small>
+                {vivo
+                  ? `Vive hasta el ledger ${hasta.toLocaleString("es")}`
+                  : archivado
+                    ? "Tu próximo vuelo lo restaura en la misma firma."
+                    : d.vacio}
+              </small>
             </div>
           );
         })}
