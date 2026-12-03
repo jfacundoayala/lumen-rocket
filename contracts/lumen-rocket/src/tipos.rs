@@ -5,7 +5,7 @@ use soroban_sdk::{contracterror, contracttype, Address, Vec};
 #[derive(Copy, Clone, Debug, Eq, PartialEq, PartialOrd, Ord)]
 #[repr(u32)]
 pub enum Error {
-    /// La salida elegida no es x1.5, x2, x3, x5 ni x10.
+    /// La salida elegida está fuera de x1.10 a x50.00.
     SalidaInvalida = 1,
     /// La apuesta está fuera del mínimo o del máximo.
     ApuestaFueraDeRango = 2,

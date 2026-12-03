@@ -4,7 +4,10 @@ use soroban_sdk::{Address, Env, Vec};
 
 use crate::tipos::Puesto;
 
-/// Salidas permitidas, en centésimas: x1.5, x2, x3, x5, x10.
+/// Salida libre, en centésimas: de x1.10 a x50.00.
+pub const SALIDA_MIN: u32 = 110;
+pub const SALIDA_MAX: u32 = 5_000;
+/// Salidas de referencia (botones rápidos del frontend y tests de probabilidad).
 pub const SALIDAS: [u32; 5] = [150, 200, 300, 500, 1000];
 
 /// Retorno al jugador: 97 % (la casa se queda con el 3 %).
@@ -26,7 +29,7 @@ pub const TAM_TOP: u32 = 10;
 pub const TAM_ULTIMOS: u32 = 10;
 
 pub fn salida_valida(salida_x100: u32) -> bool {
-    SALIDAS.contains(&salida_x100)
+    (SALIDA_MIN..=SALIDA_MAX).contains(&salida_x100)
 }
 
 /// Punto de explosión en centésimas (100 = x1.00).
