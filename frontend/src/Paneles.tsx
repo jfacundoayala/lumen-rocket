@@ -214,8 +214,8 @@ export function PanelRanking({
         <p className="detalle">Nadie todavía. ¡Puedes ser el primero!</p>
       )}
       <p className="detalle chico">
-        {pestana === "semana" && `Almacenamiento temporal. La semana termina en ${duracion(finSemana)}.`}
-        {pestana === "pasada" && `Almacenamiento temporal: se borra solo en ${duracion(finPasada)}.`}
+        {pestana === "semana" && semana && `Almacenamiento temporal. La semana termina en ${duracion(finSemana)}.`}
+        {pestana === "pasada" && pasada && `Almacenamiento temporal: se borra solo en ${duracion(finPasada)}.`}
         {pestana === "historico" && "Almacenamiento de instancia: vive con el contrato."}
       </p>
     </section>
