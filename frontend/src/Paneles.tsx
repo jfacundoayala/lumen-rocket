@@ -77,9 +77,10 @@ export function ResultadoVuelo({
   } else {
     titulo = `Explotó en ${mult(r.explosion_x100)}`;
     texto =
-      r.reembolso > 0n ? (
+      r.escudo && r.racha > 0 ? (
         <>
-          No llegó a tu salida de {mult(r.salida_x100)}. El escudo te devolvió <strong>{xlm(r.reembolso)} XLM</strong>.
+          No llegó a tu salida de {mult(r.salida_x100)}, pero el escudo mantuvo tu racha de{" "}
+          <strong>{r.racha}</strong>.
         </>
       ) : (
         <>No llegó a tu salida de {mult(r.salida_x100)}. Otra vez será.</>
@@ -146,7 +147,7 @@ function Compartir({ r }: { r: Resultado }) {
       setCopiado(true);
       setTimeout(() => setCopiado(false), 2000);
     } catch {
-      // El usuario canceló o el navegador no deja: no pasa nada.
+      // El usuario canceló o el navegador no deja. No pasa nada.
     }
   }
   return (
@@ -245,7 +246,7 @@ export function PanelRecord({ conectado, perfil }: { conectado: boolean; perfil?
   );
 }
 
-// ---------- Ranking: semana / semana pasada / histórico ----------
+// ---------- Ranking por semana, semana pasada e histórico ----------
 
 type Pestana = "semana" | "pasada" | "historico";
 
@@ -349,7 +350,7 @@ export function PanelEnVivo({ eventos, ultimos, yo }: { eventos: EventoEnVivo[];
                   ) : (
                     <span className="rojo">
                       explotó en {mult(v.explosion_x100)}
-                      {v.reembolso > 0n && " · escudo"}
+                      {v.escudo && " · escudo"}
                     </span>
                   )}
                 </span>
