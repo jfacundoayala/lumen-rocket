@@ -204,3 +204,5 @@ a { color: #9fb0ff; }
 @media (prefers-reduced-motion: reduce) {
   .cielo.subiendo .estrellas, .cielo.subiendo .contador, .cielo.boom.perdio::after { animation: none; }
 }
+
+.icono-sonido { padding: 8px 10px; font-size: 16px; }
