@@ -42,7 +42,7 @@ pub const LEDGERS_SEMANA: u32 = 7 * LEDGERS_DIA;
 pub const PERFIL_UMBRAL: u32 = 29 * LEDGERS_DIA;
 pub const PERFIL_EXTENDER_A: u32 = 30 * LEDGERS_DIA;
 
-/// Instancia (config, top 10, últimos vuelos y el código del contrato).
+/// Instancia (config, ganancia acumulada, top 10, últimos vuelos y el código del contrato).
 pub const INSTANCIA_UMBRAL: u32 = 29 * LEDGERS_DIA;
 pub const INSTANCIA_EXTENDER_A: u32 = 30 * LEDGERS_DIA;
 
@@ -57,6 +57,17 @@ pub fn extender_instancia(env: &Env) {
 
 pub fn config(env: &Env) -> Config {
     env.storage().instance().get(&ClaveGlobal::Config).unwrap()
+}
+
+pub fn ganancia_total(env: &Env) -> i128 {
+    env.storage()
+        .instance()
+        .get(&ClaveGlobal::Ganancia)
+        .unwrap_or(0)
+}
+
+pub fn guardar_ganancia_total(env: &Env, total: i128) {
+    env.storage().instance().set(&ClaveGlobal::Ganancia, &total);
 }
 
 pub fn guardar_config(env: &Env, config: &Config) {

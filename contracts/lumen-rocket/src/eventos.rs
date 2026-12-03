@@ -12,6 +12,14 @@ pub struct Cargado {
     pub vence_en: u32,
 }
 
+/// Parte de una apuesta perdida pasó de la banca a la tesorería de Lumen.
+#[contractevent(topics = ["ganancia"])]
+pub struct Ganancia {
+    pub monto: i128,
+    /// Acumulado desde el despliegue.
+    pub total: i128,
+}
+
 /// El cohete despegó (o se evaporó sin despegar).
 #[contractevent(topics = ["vuelo"])]
 pub struct Vuelo {

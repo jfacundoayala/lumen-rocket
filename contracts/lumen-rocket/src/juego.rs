@@ -10,8 +10,9 @@ pub const SALIDA_MAX: u32 = 5_000;
 /// Salidas de referencia (botones rápidos del frontend y tests de probabilidad).
 pub const SALIDAS: [u32; 5] = [150, 200, 300, 500, 1000];
 
-/// Retorno al jugador: 97 % (la casa se queda con el 3 %).
-const RETORNO_PCT: u64 = 97;
+/// Rango permitido para la ventaja de la casa, en %.
+pub const VENTAJA_MIN: u32 = 1;
+pub const VENTAJA_MAX: u32 = 20;
 /// El sorteo usa un entero uniforme entre 1 y RANGO.
 const RANGO: u64 = 1_000_000;
 /// Tope del punto de explosión: x1000.
@@ -32,18 +33,24 @@ pub fn salida_valida(salida_x100: u32) -> bool {
     (SALIDA_MIN..=SALIDA_MAX).contains(&salida_x100)
 }
 
+pub fn ventaja_valida(ventaja_pct: u32) -> bool {
+    (VENTAJA_MIN..=VENTAJA_MAX).contains(&ventaja_pct)
+}
+
 /// Punto de explosión en centésimas (100 = x1.00).
 ///
-/// Con r uniforme en [1, RANGO]: explosion = 97·RANGO / r (en centésimas, ×100).
-/// P(explosion ≥ m) = P(r ≤ 0,97·RANGO/m) = 0,97/m. Un 3 % explota antes de x1.00.
-pub fn sortear_explosion(env: &Env) -> u32 {
+/// Con r uniforme en [1, RANGO] y retorno R = 100 − ventaja:
+/// explosion = R·RANGO / r (en centésimas). P(explosion ≥ m) = (R/100)/m.
+/// Con ventaja 5: llega a x2 el 47,5 % de las veces y un 5 % explota en la plataforma.
+pub fn sortear_explosion(env: &Env, ventaja_pct: u32) -> u32 {
     let r: u64 = env.prng().gen_range(1..=RANGO);
-    explosion_desde(r)
+    explosion_desde(r, ventaja_pct)
 }
 
 /// Separado del PRNG para poder testear la fórmula.
-pub fn explosion_desde(r: u64) -> u32 {
-    let e = RETORNO_PCT * RANGO / r; // RETORNO_PCT ya está en "centésimas de x1"
+pub fn explosion_desde(r: u64, ventaja_pct: u32) -> u32 {
+    let retorno = (100 - ventaja_pct) as u64; // ya está en "centésimas de x1"
+    let e = retorno * RANGO / r;
     if e > EXPLOSION_MAX as u64 {
         EXPLOSION_MAX
     } else {
@@ -54,6 +61,19 @@ pub fn explosion_desde(r: u64) -> u32 {
 /// Premio si gana: apuesta × salida.
 pub fn pago(apuesta: i128, salida_x100: u32) -> i128 {
     apuesta.checked_mul(salida_x100 as i128).expect("overflow") / 100
+}
+
+/// Cuánto de una pérdida pasa a la tesorería: lo que deja la banca por encima
+/// de la reserva, sin superar lo perdido. Si la banca está por debajo, nada.
+pub fn ganancia_de(perdido: i128, banca: i128, reserva: i128) -> i128 {
+    let excedente = banca - reserva;
+    if perdido <= 0 || excedente <= 0 {
+        0
+    } else if perdido < excedente {
+        perdido
+    } else {
+        excedente
+    }
 }
 
 /// Apuesta máxima que la banca puede cubrir para una salida dada.
