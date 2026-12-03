@@ -9,7 +9,7 @@ pub enum Error {
     SalidaInvalida = 1,
     /// La apuesta está fuera del mínimo o del máximo.
     ApuestaFueraDeRango = 2,
-    /// Ya tienes un lanzamiento cargado: despega primero.
+    /// Ya tienes un lanzamiento cargado. Despega primero.
     LanzamientoPendiente = 3,
     /// No hay ningún lanzamiento cargado (o ya se borró).
     SinLanzamiento = 4,
@@ -19,10 +19,16 @@ pub enum Error {
     MontoInvalido = 6,
     /// Reglas inválidas (límites de apuesta o reserva).
     ReglasInvalidas = 7,
-    /// El escudo diario ya se usó: vuelve 24 h después de activarlo.
+    /// El escudo diario ya se usó y vuelve 24 h después de activarlo.
     EscudoNoDisponible = 8,
     /// La ventaja de la casa está fuera del rango permitido.
     VentajaInvalida = 9,
+    /// Se intentó despegar en el mismo ledger de la carga.
+    DespegueAnticipado = 10,
+    /// El retiro dejaría la banca por debajo de la reserva.
+    RetiroSobreReserva = 11,
+    /// La reserva solo puede subir.
+    ReservaEnBaja = 12,
 }
 
 /// Reglas económicas del juego. Las fija el constructor y solo el admin las cambia.
@@ -51,13 +57,16 @@ pub struct Config {
 }
 
 /// Lanzamiento cargado y todavía sin despegar (almacenamiento temporal).
-/// `explosion_x100` es secreto: ninguna función pública lo devuelve antes de despegar.
+/// Ninguna función pública devuelve `explosion_x100` antes de despegar. Queda en el
+/// ledger, pero leerlo no sirve porque apuesta y salida ya están fijadas.
 #[contracttype]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Lanzamiento {
     pub apuesta: i128,
     pub salida_x100: u32,
     pub explosion_x100: u32,
+    /// Ledger de la carga. Despegar exige un ledger posterior.
+    pub cargado_en: u32,
     /// Último ledger en el que todavía se puede despegar.
     pub vence_en: u32,
     /// true si el jugador activó su escudo diario en este lanzamiento.
@@ -79,7 +88,7 @@ pub struct LanzamientoPublico {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Racha {
     pub actual: u32,
-    /// Ledger de la última jugada: la racha se apaga 24 h después.
+    /// Ledger de la última jugada. La racha se apaga 24 h después.
     pub ultimo_ledger: u32,
 }
 
@@ -106,8 +115,8 @@ pub struct Resultado {
     pub salida_x100: u32,
     pub explosion_x100: u32,
     pub pago: i128,
-    /// Lo que devolvió el escudo si el cohete explotó antes de tu salida.
-    pub reembolso: i128,
+    /// true si el escudo absorbió la derrota y la racha sigue en pie.
+    pub escudo: bool,
     pub racha: u32,
 }
 
@@ -130,7 +139,7 @@ pub enum ClaveGlobal {
     Ganancia,
 }
 
-/// Ranking de una semana (almacenamiento temporal: se borra solo).
+/// Ranking de una semana (almacenamiento temporal, se borra solo).
 #[contracttype]
 #[derive(Clone)]
 pub enum ClaveSemana {
@@ -155,6 +164,6 @@ pub enum ClaveJugador {
     Lanzamiento(Address),
     Racha(Address),
     Perfil(Address),
-    /// Ledger en que se usó el escudo diario (temporal: si no existe, está disponible).
+    /// Ledger en que se usó el escudo diario (temporal, si no existe está disponible).
     Escudo(Address),
 }

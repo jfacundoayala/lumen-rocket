@@ -2,7 +2,9 @@
 
 use soroban_sdk::{contractevent, Address};
 
-/// Se cargó un lanzamiento (no incluye la explosión: es secreta).
+use crate::tipos::Reglas;
+
+/// Se cargó un lanzamiento. El evento no incluye la explosión.
 #[contractevent(topics = ["cargado"])]
 pub struct Cargado {
     #[topic]
@@ -30,6 +32,29 @@ pub struct Vuelo {
     pub salida_x100: u32,
     pub explosion_x100: u32,
     pub pago: i128,
-    pub reembolso: i128,
+    /// true si el escudo absorbió la derrota.
+    pub escudo: bool,
     pub racha: u32,
+}
+
+/// Alguien sumó XLM a la banca.
+#[contractevent(topics = ["deposito"])]
+pub struct Deposito {
+    #[topic]
+    pub de: Address,
+    pub monto: i128,
+}
+
+/// El admin retiró XLM de la banca.
+#[contractevent(topics = ["retiro"])]
+pub struct Retiro {
+    #[topic]
+    pub a: Address,
+    pub monto: i128,
+}
+
+/// El admin cambió las reglas. Rigen desde la próxima carga.
+#[contractevent(topics = ["reglas"])]
+pub struct ReglasNuevas {
+    pub reglas: Reglas,
 }
