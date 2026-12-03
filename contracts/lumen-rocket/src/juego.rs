@@ -53,10 +53,7 @@ pub fn explosion_desde(r: u64) -> u32 {
 
 /// Premio si gana: apuesta × salida.
 pub fn pago(apuesta: i128, salida_x100: u32) -> i128 {
-    apuesta
-        .checked_mul(salida_x100 as i128)
-        .expect("overflow")
-        / 100
+    apuesta.checked_mul(salida_x100 as i128).expect("overflow") / 100
 }
 
 /// Apuesta máxima que la banca puede cubrir para una salida dada.
