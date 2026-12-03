@@ -25,6 +25,7 @@ import {
   PanelRacha,
   PanelRanking,
   PanelRecord,
+  PanelTtlRed,
   ResultadoVuelo,
 } from "./Paneles";
 import {
@@ -41,10 +42,12 @@ import {
   lectura,
   mensajeDeError,
   mult,
+  ttlsEnRed,
   vuelosRecientes,
   walletEnTestnet,
   xlm,
   type Config,
+  type DatoTtl,
   type Lanzamiento,
   type Perfil,
   type Puesto,
@@ -81,6 +84,7 @@ export default function App() {
   const [pasada, setPasada] = useState<Semana>();
   const [ultimos, setUltimos] = useState<number[]>([]);
   const [enVivo, setEnVivo] = useState<VueloEnVivo[]>([]);
+  const [ttls, setTtls] = useState<Partial<Record<DatoTtl, number | null>>>({});
   // Ledger actual + reloj local para interpolar entre lecturas
   const [ledger, setLedger] = useState<{ seq: number; en: number }>({ seq: 0, en: Date.now() });
   const [ahora, setAhora] = useState(Date.now());
@@ -202,6 +206,18 @@ export default function App() {
     }
     logrosPrevios.current = obtenidos;
   }, [obtenidos, perfil]);
+
+  // TTL real de cada dato: se vuelve a leer al cambiar el estado del jugador.
+  useEffect(() => {
+    if (!CONTRACT_ID) return;
+    const leerTtls = () =>
+      ttlsEnRed(direccion, semana?.numero)
+        .then(setTtls)
+        .catch(() => {});
+    leerTtls();
+    const id = setInterval(leerTtls, 20_000);
+    return () => clearInterval(id);
+  }, [direccion, semana?.numero, perfil, lanzamiento, racha, escudoVuelve]);
 
   useEffect(() => {
     const id = setInterval(() => setAhora(Date.now()), 1000);
@@ -340,6 +356,24 @@ export default function App() {
 
   const salidaVisible = lanzamiento?.salida_x100 ?? (salidaValida ? salida! : 200);
   const ocupado = fase !== "libre";
+
+  // Atajo: Espacio despega si hay combustible; si no, hace un vuelo de práctica.
+  const atajo = useRef(() => {});
+  atajo.current = () => {
+    if (ocupado) return;
+    if (lanzamiento && direccion) onDespegar();
+    else if (!lanzamiento && salidaValida) onPractica();
+  };
+  useEffect(() => {
+    const alTeclear = (e: KeyboardEvent) => {
+      const destino = e.target as HTMLElement;
+      if (e.code !== "Space" || e.repeat || /INPUT|TEXTAREA|BUTTON|SELECT|A/.test(destino.tagName)) return;
+      e.preventDefault();
+      atajo.current();
+    };
+    window.addEventListener("keydown", alTeclear);
+    return () => window.removeEventListener("keydown", alTeclear);
+  }, []);
 
   return (
     <div className="pagina">
@@ -572,7 +606,7 @@ export default function App() {
                   )}
                 </button>
                 <button className="boton secundario practica" onClick={onPractica} disabled={ocupado || !salidaValida}>
-                  <FlaskConical size={16} /> Vuelo de práctica (sin XLM)
+                  <FlaskConical size={16} /> Vuelo de práctica (sin XLM) <kbd>Espacio</kbd>
                 </button>
                 {!escudoListo && direccion && (
                   <BarraTtl
@@ -604,7 +638,7 @@ export default function App() {
                     "Cerrar lanzamiento evaporado"
                   ) : (
                     <>
-                      <Rocket size={18} /> Despegar
+                      <Rocket size={18} /> Despegar <kbd>Espacio</kbd>
                     </>
                   )}
                 </button>
@@ -621,6 +655,8 @@ export default function App() {
           {direccion && <PanelLogros obtenidos={obtenidos} />}
         </aside>
       </main>
+
+      <PanelTtlRed ttls={ttls} ledgerAhora={ledgerAhora} conectado={!!direccion} />
 
       <section className="tarjeta ayuda">
         <div>
