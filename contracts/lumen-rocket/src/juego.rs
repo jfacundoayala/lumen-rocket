@@ -1,10 +1,10 @@
-//! Reglas puras del juego: salidas válidas, sorteo de la explosión, pagos y Top 10.
+//! Reglas puras del juego. Salidas válidas, sorteo de la explosión, pagos y Top 10.
 
 use soroban_sdk::{Address, Env, Vec};
 
 use crate::tipos::Puesto;
 
-/// Salida libre, en centésimas: de x1.10 a x50.00.
+/// Salida libre en centésimas, de x1.10 a x50.00.
 pub const SALIDA_MIN: u32 = 110;
 pub const SALIDA_MAX: u32 = 5_000;
 /// Salidas de referencia (botones rápidos del frontend y tests de probabilidad).
@@ -15,16 +15,13 @@ pub const VENTAJA_MIN: u32 = 1;
 pub const VENTAJA_MAX: u32 = 20;
 /// El sorteo usa un entero uniforme entre 1 y RANGO.
 const RANGO: u64 = 1_000_000;
-/// Tope del punto de explosión: x1000.
+/// Tope del punto de explosión en x1000.
 pub const EXPLOSION_MAX: u32 = 100_000;
 
 /// Solo cuentan para la racha los vuelos ganados con salida x2 o más.
 pub const SALIDA_MIN_RACHA: u32 = 200;
 /// Un premio posible no puede superar este % del saldo de la banca.
 pub const TOPE_BANCA_PCT: i128 = 5;
-
-/// Porcentaje de la apuesta que devuelve el escudo si pierdes.
-pub const ESCUDO_REEMBOLSO_PCT: i128 = 50;
 
 pub const TAM_TOP: u32 = 10;
 pub const TAM_ULTIMOS: u32 = 10;
@@ -39,9 +36,9 @@ pub fn ventaja_valida(ventaja_pct: u32) -> bool {
 
 /// Punto de explosión en centésimas (100 = x1.00).
 ///
-/// Con r uniforme en [1, RANGO] y retorno R = 100 − ventaja:
+/// Con r uniforme en [1, RANGO] y retorno R = 100 − ventaja,
 /// explosion = R·RANGO / r (en centésimas). P(explosion ≥ m) = (R/100)/m.
-/// Con ventaja 5: llega a x2 el 47,5 % de las veces y un 5 % explota en la plataforma.
+/// Con ventaja 5 llega a x2 el 47,5 % de las veces y un 5 % explota en la plataforma.
 pub fn sortear_explosion(env: &Env, ventaja_pct: u32) -> u32 {
     let r: u64 = env.prng().gen_range(1..=RANGO);
     explosion_desde(r, ventaja_pct)
@@ -58,12 +55,12 @@ pub fn explosion_desde(r: u64, ventaja_pct: u32) -> u32 {
     }
 }
 
-/// Premio si gana: apuesta × salida.
+/// Premio si gana, apuesta × salida.
 pub fn pago(apuesta: i128, salida_x100: u32) -> i128 {
     apuesta.checked_mul(salida_x100 as i128).expect("overflow") / 100
 }
 
-/// Cuánto de una pérdida pasa a la tesorería: lo que deja la banca por encima
+/// Cuánto de una pérdida pasa a la tesorería. Es lo que deja la banca por encima
 /// de la reserva, sin superar lo perdido. Si la banca está por debajo, nada.
 pub fn ganancia_de(perdido: i128, banca: i128, reserva: i128) -> i128 {
     let excedente = banca - reserva;

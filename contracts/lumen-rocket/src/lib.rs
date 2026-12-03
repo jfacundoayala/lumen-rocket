@@ -50,10 +50,12 @@ impl LumenRocket {
 
     // ---------- Juego ----------
 
-    /// Paso 1: apuesta XLM y elige la salida en centésimas (110 = x1.10 ... 5000 = x50).
-    /// Con `escudo = true` activas tu escudo diario: si el cohete explota antes
-    /// de tu salida, recuperas la mitad. Se gasta al activarlo y vuelve en 24 h.
-    /// El contrato sortea en secreto el punto de explosión.
+    /// Paso 1. Apuesta XLM y elige la salida en centésimas (110 = x1.10 ... 5000 = x50).
+    /// Con `escudo = true` activas tu escudo diario y si el cohete explota antes
+    /// de tu salida la racha no se corta. Se gasta al activarlo y vuelve en 24 h.
+    /// El punto de explosión se sortea acá y queda fijo. Ninguna función lo
+    /// devuelve antes de despegar, aunque cualquiera puede leerlo del ledger.
+    /// Eso no da ventaja porque apuesta y salida ya están fijadas.
     /// Devuelve el último ledger en el que se puede despegar.
     pub fn cargar(
         env: Env,
@@ -72,7 +74,7 @@ impl LumenRocket {
             panic_with_error!(&env, Error::ApuestaFueraDeRango);
         }
 
-        // Si quedó un lanzamiento viejo: vencido se cierra como evaporado; vigente, bloquea.
+        // Un lanzamiento viejo vencido se cierra como evaporado y uno vigente bloquea.
         if let Some(viejo) = almacen::lanzamiento(&env, &jugador) {
             if env.ledger().sequence() <= viejo.vence_en {
                 panic_with_error!(&env, Error::LanzamientoPendiente);
@@ -99,6 +101,7 @@ impl LumenRocket {
             apuesta,
             salida_x100,
             explosion_x100: juego::sortear_explosion(&env, config.reglas.ventaja_pct),
+            cargado_en: env.ledger().sequence(),
             vence_en,
             escudo,
         };
@@ -115,7 +118,7 @@ impl LumenRocket {
         vence_en
     }
 
-    /// Paso 2: despega. Si la explosión llega a tu salida, cobras apuesta × salida.
+    /// Paso 2. Despega. Si la explosión llega a tu salida, cobras apuesta × salida.
     /// Si pasaron los 15 minutos, el combustible se evaporó y la apuesta queda en la banca.
     pub fn despegar(env: Env, jugador: Address) -> Resultado {
         jugador.require_auth();
@@ -123,6 +126,11 @@ impl LumenRocket {
             Some(l) => l,
             None => panic_with_error!(&env, Error::SinLanzamiento),
         };
+        // Carga y despegue nunca comparten transacción. Si pudieran, un contrato
+        // intermediario vería el resultado y revertiría todo cada vez que pierde.
+        if env.ledger().sequence() <= lanzamiento.cargado_en {
+            panic_with_error!(&env, Error::DespegueAnticipado);
+        }
         almacen::borrar_lanzamiento(&env, &jugador);
         let evaporado = env.ledger().sequence() > lanzamiento.vence_en;
         let resultado = cerrar_vuelo(&env, &jugador, &lanzamiento, evaporado);
@@ -144,21 +152,24 @@ impl LumenRocket {
             env.current_contract_address(),
             &monto,
         );
+        eventos::Deposito { de, monto }.publish(&env);
         almacen::extender_instancia(&env);
     }
 
-    /// Solo el admin puede retirar de la banca.
+    /// Solo el admin puede retirar, y solo lo que supera la reserva. La reserva
+    /// queda siempre para pagar premios.
     pub fn retirar_banca(env: Env, a: Address, monto: i128) {
         let config = almacen::config(&env);
         config.admin.require_auth();
         if monto <= 0 {
             panic_with_error!(&env, Error::MontoInvalido);
         }
-        token::Client::new(&env, &config.token).transfer(
-            &env.current_contract_address(),
-            &a,
-            &monto,
-        );
+        let tk = token::Client::new(&env, &config.token);
+        if monto > tk.balance(&env.current_contract_address()) - config.reglas.reserva {
+            panic_with_error!(&env, Error::RetiroSobreReserva);
+        }
+        tk.transfer(&env.current_contract_address(), &a, &monto);
+        eventos::Retiro { a, monto }.publish(&env);
         almacen::extender_instancia(&env);
     }
 
@@ -168,14 +179,18 @@ impl LumenRocket {
         let mut config = almacen::config(&env);
         config.admin.require_auth();
         validar_reglas(&env, &reglas);
-        config.reglas = reglas;
+        if reglas.reserva < config.reglas.reserva {
+            panic_with_error!(&env, Error::ReservaEnBaja);
+        }
+        config.reglas = reglas.clone();
         almacen::guardar_config(&env, &config);
+        eventos::ReglasNuevas { reglas }.publish(&env);
         almacen::extender_instancia(&env);
     }
 
     // ---------- Lectura ----------
 
-    /// Lanzamiento pendiente, sin el punto de explosión (es secreto hasta despegar).
+    /// Lanzamiento pendiente, sin el punto de explosión.
     pub fn lanzamiento(env: Env, jugador: Address) -> Option<LanzamientoPublico> {
         almacen::lanzamiento(&env, &jugador).map(|l| LanzamientoPublico {
             apuesta: l.apuesta,
@@ -185,7 +200,7 @@ impl LumenRocket {
         })
     }
 
-    /// 0 si tu escudo diario está disponible; si no, el ledger en que vuelve.
+    /// 0 si tu escudo diario está disponible, o el ledger en que vuelve.
     pub fn escudo(env: Env, jugador: Address) -> u32 {
         almacen::escudo_listo_en(&env, &jugador)
     }
@@ -238,7 +253,7 @@ impl LumenRocket {
         almacen::top10(&env)
     }
 
-    /// Ranking semanal: `atras = 0` es esta semana, `1` la pasada.
+    /// Ranking semanal. `atras = 0` es esta semana, `1` la pasada.
     /// Las anteriores ya se borraron solas (almacenamiento temporal).
     pub fn top_semana(env: Env, atras: u32) -> Semana {
         let actual = almacen::semana_actual(&env);
@@ -256,44 +271,27 @@ impl LumenRocket {
     }
 }
 
-/// Resuelve un vuelo: paga si ganó y actualiza perfil, racha, Top 10 e historial.
+/// Resuelve un vuelo. Paga si ganó y actualiza perfil, racha, Top 10 e historial.
 fn cerrar_vuelo(env: &Env, jugador: &Address, l: &Lanzamiento, evaporado: bool) -> Resultado {
     let gano = !evaporado && l.explosion_x100 >= l.salida_x100;
-    // Lo que se le devuelve al jugador: el premio si gana, o la mitad si el escudo lo salvó.
-    let premio = if gano {
-        juego::pago(l.apuesta, l.salida_x100)
-    } else {
-        0
-    };
+    // El escudo no devuelve dinero, así nunca vuelve rentable jugar con muchas
+    // cuentas. Lo que protege es la racha.
     let escudo = !gano && !evaporado && l.escudo;
-    let reembolso_teorico = if escudo {
-        l.apuesta * juego::ESCUDO_REEMBOLSO_PCT / 100
-    } else {
-        0
-    };
     let config = almacen::config(env);
     let tk = token::Client::new(env, &config.token);
     let mut pago = 0;
-    let mut reembolso = 0;
-    if premio > 0 || reembolso_teorico > 0 {
-        // Nunca bloquear un pago: si la banca no alcanza, paga lo que haya.
+    if gano {
+        // Nunca bloquear un pago. Si la banca no alcanza, paga lo que haya.
+        let premio = juego::pago(l.apuesta, l.salida_x100);
         let banca = tk.balance(&env.current_contract_address());
-        let deuda = premio + reembolso_teorico;
-        let a_pagar = if deuda < banca { deuda } else { banca };
-        if gano {
-            pago = a_pagar;
-        } else {
-            reembolso = a_pagar;
+        pago = if premio < banca { premio } else { banca };
+        if pago > 0 {
+            tk.transfer(&env.current_contract_address(), jugador, &pago);
         }
-        if a_pagar > 0 {
-            tk.transfer(&env.current_contract_address(), jugador, &a_pagar);
-        }
-    }
-
-    // Lo perdido rellena la banca hasta la reserva; lo que sobra es ganancia de Lumen.
-    if !gano {
+    } else {
+        // Lo perdido rellena la banca hasta la reserva y lo que sobra es ganancia de Lumen.
         let banca = tk.balance(&env.current_contract_address());
-        let monto = juego::ganancia_de(l.apuesta - reembolso, banca, config.reglas.reserva);
+        let monto = juego::ganancia_de(l.apuesta, banca, config.reglas.reserva);
         if monto > 0 {
             tk.transfer(&env.current_contract_address(), &config.tesoreria, &monto);
             let total = almacen::ganancia_total(env) + monto;
@@ -302,9 +300,12 @@ fn cerrar_vuelo(env: &Env, jugador: &Address, l: &Lanzamiento, evaporado: bool) 
         }
     }
 
-    // Racha: suma con x2 o más, x1.5 la mantiene, perder o evaporarse la corta.
+    // La racha suma con x2 o más y x1.5 la mantiene. Perder la corta salvo que
+    // el escudo la proteja, y evaporarse la corta siempre.
     let previa = almacen::racha_vigente(env, jugador);
-    let racha = if !gano {
+    let racha = if escudo {
+        previa
+    } else if !gano {
         0
     } else if l.salida_x100 >= juego::SALIDA_MIN_RACHA {
         previa + 1
@@ -327,7 +328,7 @@ fn cerrar_vuelo(env: &Env, jugador: &Address, l: &Lanzamiento, evaporado: bool) 
         p.escudos_usados += 1;
     }
     if racha > previa {
-        // Ranking de la semana (temporal): se actualiza con cada racha que crece.
+        // El ranking de la semana (temporal) se actualiza con cada racha que crece.
         let semana = almacen::semana_actual(env);
         let top = juego::actualizar_top(env, almacen::top_semana(env, semana), jugador, racha);
         almacen::guardar_top_semana(env, semana, &top);
@@ -351,7 +352,7 @@ fn cerrar_vuelo(env: &Env, jugador: &Address, l: &Lanzamiento, evaporado: bool) 
         salida_x100: l.salida_x100,
         explosion_x100: l.explosion_x100,
         pago,
-        reembolso,
+        escudo,
         racha,
     }
     .publish(env);
@@ -362,7 +363,7 @@ fn cerrar_vuelo(env: &Env, jugador: &Address, l: &Lanzamiento, evaporado: bool) 
         salida_x100: l.salida_x100,
         explosion_x100: l.explosion_x100,
         pago,
-        reembolso,
+        escudo,
         racha,
     }
 }

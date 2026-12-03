@@ -1,6 +1,6 @@
 //! Almacenamiento y TTL de Lumen Rocket.
 //!
-//! Regla de oro: el TTL limpia, el contrato decide. Cualquiera puede extender el TTL
+//! Regla de oro. El TTL limpia y el contrato decide. Cualquiera puede extender el TTL
 //! de cualquier entrada, así que los vencimientos del juego (15 min del lanzamiento,
 //! 24 h de la racha) se verifican con números de ledger guardados en el dato.
 //! El TTL solo garantiza que lo vencido desaparezca solo y no cueste renta.
@@ -15,29 +15,29 @@ use crate::tipos::{
 pub const LEDGERS_DIA: u32 = 17_280;
 pub const LEDGERS_HORA: u32 = 720;
 
-/// Ventana para despegar: 15 minutos (regla del juego).
+/// Ventana para despegar de 15 minutos (regla del juego).
 pub const VENTANA_LANZAMIENTO: u32 = 180;
-/// TTL del lanzamiento: la ventana + 1 hora de margen para que el jugador
+/// TTL del lanzamiento, la ventana + 1 hora de margen para que el jugador
 /// todavía vea "se evaporó". Después se borra solo.
 pub const TTL_LANZAMIENTO: u32 = VENTANA_LANZAMIENTO + LEDGERS_HORA;
 
 /// La racha se apaga si no juegas en 24 h (regla del juego).
 pub const VENTANA_RACHA: u32 = LEDGERS_DIA;
-/// TTL de la racha: la ventana + 1 hora de margen.
+/// TTL de la racha, la ventana + 1 hora de margen.
 pub const TTL_RACHA: u32 = VENTANA_RACHA + LEDGERS_HORA;
 
-/// Escudo diario: se recarga 24 h después de usarlo.
+/// El escudo diario se recarga 24 h después de usarlo.
 pub const VENTANA_ESCUDO: u32 = LEDGERS_DIA;
-/// TTL del registro de uso: la ventana + 1 hora. Al vencer se borra solo y el
+/// TTL del registro de uso, la ventana + 1 hora. Al vencer se borra solo y el
 /// escudo vuelve a estar disponible sin que nadie tenga que "recargarlo".
 pub const TTL_ESCUDO: u32 = VENTANA_ESCUDO + LEDGERS_HORA;
 
-/// Temporadas: el ranking de cada semana vive en almacenamiento temporal hasta
+/// Temporadas. El ranking de cada semana vive en almacenamiento temporal hasta
 /// el final de la semana siguiente (para que se vea "la semana pasada") y después
 /// se borra solo. No hay código de limpieza ni nadie que pague por guardarlo.
 pub const LEDGERS_SEMANA: u32 = 7 * LEDGERS_DIA;
 
-/// Perfil del jugador: se extiende a 30 días cada vez que juega (si le quedan < 29).
+/// El perfil del jugador se extiende a 30 días cada vez que juega (si le quedan < 29).
 /// Si deja de jugar se archiva (no se borra) y se restaura solo cuando vuelve.
 pub const PERFIL_UMBRAL: u32 = 29 * LEDGERS_DIA;
 pub const PERFIL_EXTENDER_A: u32 = 30 * LEDGERS_DIA;
@@ -48,7 +48,7 @@ pub const INSTANCIA_EXTENDER_A: u32 = 30 * LEDGERS_DIA;
 
 // ---------- Instancia (estado global) ----------
 
-/// Se llama en cada invocación: mantiene vivo el contrato y su estado global.
+/// Se llama en cada invocación y mantiene vivo el contrato y su estado global.
 pub fn extender_instancia(env: &Env) {
     env.storage()
         .instance()
@@ -96,7 +96,7 @@ pub fn guardar_ultimos(env: &Env, ultimos: &Vec<u32>) {
     env.storage().instance().set(&ClaveGlobal::Ultimos, ultimos);
 }
 
-// ---------- Temporal: lanzamiento pendiente ----------
+// ---------- Lanzamiento pendiente (temporal) ----------
 
 pub fn lanzamiento(env: &Env, jugador: &Address) -> Option<Lanzamiento> {
     env.storage()
@@ -107,7 +107,7 @@ pub fn lanzamiento(env: &Env, jugador: &Address) -> Option<Lanzamiento> {
 pub fn guardar_lanzamiento(env: &Env, jugador: &Address, l: &Lanzamiento) {
     let clave = ClaveJugador::Lanzamiento(jugador.clone());
     env.storage().temporary().set(&clave, l);
-    // TTL fijo desde la carga: no se vuelve a extender nunca.
+    // TTL fijo desde la carga, no se vuelve a extender nunca.
     env.storage()
         .temporary()
         .extend_ttl(&clave, TTL_LANZAMIENTO, TTL_LANZAMIENTO);
@@ -119,9 +119,9 @@ pub fn borrar_lanzamiento(env: &Env, jugador: &Address) {
         .remove(&ClaveJugador::Lanzamiento(jugador.clone()));
 }
 
-// ---------- Temporal: racha ----------
+// ---------- Racha (temporal) ----------
 
-/// Racha vigente: si pasaron más de 24 h desde la última jugada, vale 0
+/// Racha vigente. Si pasaron más de 24 h desde la última jugada, vale 0
 /// aunque la entrada siga viva (alguien pudo haber extendido su TTL).
 pub fn racha_vigente(env: &Env, jugador: &Address) -> u32 {
     let r: Option<Racha> = env
@@ -156,7 +156,7 @@ pub fn guardar_racha(env: &Env, jugador: &Address, actual: u32) {
         .extend_ttl(&clave, TTL_RACHA, TTL_RACHA);
 }
 
-// ---------- Temporal: ranking semanal ----------
+// ---------- Ranking semanal (temporal) ----------
 
 pub fn semana_actual(env: &Env) -> u32 {
     env.ledger().sequence() / LEDGERS_SEMANA
@@ -181,9 +181,9 @@ pub fn guardar_top_semana(env: &Env, numero: u32, top: &Vec<Puesto>) {
     env.storage().temporary().extend_ttl(&clave, vida, vida);
 }
 
-// ---------- Temporal: escudo diario ----------
+// ---------- Escudo diario (temporal) ----------
 
-/// 0 si el escudo está disponible; si no, el primer ledger en que vuelve a estarlo.
+/// 0 si el escudo está disponible, o el primer ledger en que vuelve a estarlo.
 /// Se decide con el ledger guardado, no con la existencia de la entrada.
 pub fn escudo_listo_en(env: &Env, jugador: &Address) -> u32 {
     let usado: Option<u32> = env
@@ -206,7 +206,7 @@ pub fn gastar_escudo(env: &Env, jugador: &Address) {
         .extend_ttl(&clave, TTL_ESCUDO, TTL_ESCUDO);
 }
 
-// ---------- Persistente: perfil ----------
+// ---------- Perfil (persistente) ----------
 
 pub fn perfil(env: &Env, jugador: &Address) -> Perfil {
     env.storage()
