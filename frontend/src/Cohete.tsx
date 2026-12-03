@@ -31,7 +31,7 @@ const FUENTE = "'Space Grotesk Variable', system-ui, sans-serif";
 const PAUSA_FINAL_MS = 1400;
 const MARGEN = { izq: 28, der: 52, arriba: 104, abajo: 34 };
 
-/** Velocidad de subida: x2 en ~1,2 s; los vuelos larguísimos se comprimen a ~6 s. */
+/** Velocidad de subida. x2 en ~1,2 s y los vuelos larguísimos se comprimen a ~6 s. */
 const velocidad = (E: number) => Math.max(0.6, Math.log(Math.max(E, 1.0001)) / 6);
 
 /** Escalones "redondos" para la grilla del eje vertical. */
@@ -73,7 +73,7 @@ export function Cohete({ vuelo, salida_x100, cargado, sonido, alTerminar }: Prop
   escena.current.salida = salida_x100 / 100;
   escena.current.cargado = cargado;
 
-  // Arranque de cada vuelo: tiempos, sonido y aviso al terminar.
+  // Arranque de cada vuelo con tiempos, sonido y aviso al terminar.
   useEffect(() => {
     const s = escena.current;
     s.vuelo = vuelo;
@@ -122,7 +122,7 @@ export function Cohete({ vuelo, salida_x100, cargado, sonido, alTerminar }: Prop
     };
   }, [vuelo]);
 
-  // Bucle de dibujo: corre siempre (estrellas y llama en la plataforma).
+  // El bucle de dibujo corre siempre (estrellas y llama en la plataforma).
   useEffect(() => {
     const canvas = lienzo.current!;
     const ctx = canvas.getContext("2d")!;
@@ -161,7 +161,7 @@ export function Cohete({ vuelo, salida_x100, cargado, sonido, alTerminar }: Prop
       if (s.fase === "subiendo") s.m = Math.exp(k * t);
       const m = s.m;
 
-      // Ventana visible: crece con el vuelo para que la curva nunca se salga.
+      // La ventana visible crece con el vuelo para que la curva nunca se salga.
       const xMax = Math.max(2.5, t * 1.15);
       const yMax = Math.max(2, m * 1.25, s.salida * 1.12);
       const ancho = w - MARGEN.izq - MARGEN.der;
@@ -169,7 +169,7 @@ export function Cohete({ vuelo, salida_x100, cargado, sonido, alTerminar }: Prop
       const px = (tt: number) => MARGEN.izq + (tt / xMax) * ancho;
       const py = (mm: number) => h - MARGEN.abajo - ((Math.max(mm, 1) - 1) / (yMax - 1)) * alto;
 
-      // Estrellas en tres capas: más rápidas cuanto más rápido sube el cohete.
+      // Estrellas en tres capas, más rápidas cuanto más rápido sube el cohete.
       const empuje = s.fase === "subiendo" && !sinMovimiento ? 18 + 40 * k * m : 0;
       s.desplazamiento += empuje * dt;
       for (const e of s.estrellas) {
@@ -266,7 +266,7 @@ export function Cohete({ vuelo, salida_x100, cargado, sonido, alTerminar }: Prop
         }
       }
 
-      // Cohete: en la plataforma o siguiendo la curva.
+      // Cohete en la plataforma o siguiendo la curva.
       const xc = t > 0 ? xs : px(0) + 6;
       const yc = t > 0 ? ys : py(1) - 4;
       let angulo = -Math.PI / 2;

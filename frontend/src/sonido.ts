@@ -1,5 +1,5 @@
 // Sonido opcional y muy suave, generado con Web Audio (sin archivos).
-// Está apagado por defecto; la preferencia se guarda en este navegador.
+// Está apagado por defecto y la preferencia se guarda en este navegador.
 
 let ctx: AudioContext | null = null;
 
@@ -16,7 +16,7 @@ function audio(): AudioContext | null {
 export const sonidoGuardado = () => localStorage.getItem("lr:sonido") === "1";
 export const guardarSonido = (on: boolean) => localStorage.setItem("lr:sonido", on ? "1" : "0");
 
-/** Zumbido del motor: sube de tono con el multiplicador. */
+/** Zumbido del motor que sube de tono con el multiplicador. */
 export function crearMotor() {
   const a = audio();
   if (!a) return { tono: (_m: number) => {}, parar: () => {} };
@@ -37,7 +37,7 @@ export function crearMotor() {
   };
 }
 
-/** Explosión: ráfaga corta de ruido que se apaga. */
+/** Explosión con una ráfaga corta de ruido que se apaga. */
 export function sonarExplosion() {
   const a = audio();
   if (!a) return;
@@ -53,7 +53,7 @@ export function sonarExplosion() {
   src.start();
 }
 
-/** Salto ganador: dos notas cortas hacia arriba. */
+/** Salto ganador con dos notas cortas hacia arriba. */
 export function sonarSalto() {
   const a = audio();
   if (!a) return;

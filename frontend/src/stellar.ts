@@ -1,4 +1,4 @@
-// Todo lo que habla con Stellar: wallet (Stellar Wallets Kit), lecturas y transacciones.
+// Todo lo que habla con Stellar. Wallet (Stellar Wallets Kit), lecturas y transacciones.
 import {
   Account,
   Address,
@@ -47,7 +47,7 @@ export type Resultado = {
   salida_x100: number;
   explosion_x100: number;
   pago: bigint;
-  reembolso: bigint;
+  escudo: boolean;
   racha: number;
 };
 export type Puesto = { jugador: string; racha: number };
@@ -60,7 +60,7 @@ export type VueloEnVivo = {
   salida_x100: number;
   explosion_x100: number;
   pago: bigint;
-  reembolso: bigint;
+  escudo: boolean;
   ledger: number;
   hash: string;
 };
@@ -129,6 +129,9 @@ const ERRORES: Record<number, string> = {
   7: "Reglas inválidas.",
   8: "Tu escudo diario ya se usó. Vuelve a estar disponible 24 h después de activarlo.",
   9: "Ventaja de la casa fuera de rango.",
+  10: "El combustible todavía se está cargando. Prueba de nuevo en unos segundos.",
+  11: "Ese retiro tocaría la reserva para premios.",
+  12: "La reserva solo puede subir.",
 };
 
 export function mensajeDeError(e: unknown): string {
@@ -152,8 +155,8 @@ export function mensajeDeError(e: unknown): string {
 // ---------- Lecturas (simulación, sin firmar) ----------
 
 /**
- * Las lecturas se simulan con una cuenta que existe (el admin del contrato);
- * no se firman ni se envían.
+ * Las lecturas se simulan con una cuenta que existe (el admin del contrato).
+ * No se firman ni se envían.
  */
 const LECTOR: string = contrato.admin;
 
@@ -203,7 +206,7 @@ function claveContrato(clave: xdr.ScVal, tipo: "temporary" | "persistent") {
 
 /**
  * Último ledger en que vive cada entrada (`liveUntilLedgerSeq`), leído directo
- * de la red. null = la entrada no existe: nunca se creó o su TTL ya la borró.
+ * de la red. null si la entrada no existe, porque nunca se creó o su TTL ya la borró.
  */
 export async function ttlsEnRed(quien: string | undefined, semana: number | undefined) {
   const claves: [DatoTtl, xdr.LedgerKey][] = [["instancia", claveContrato(xdr.ScVal.scvLedgerKeyContractInstance(), "persistent")]];
@@ -252,10 +255,10 @@ async function avanzarLector() {
     pagina = await server.getEvents({ cursor: lector.cursor, filters: FILTROS, limit: 200 });
   } else {
     const { oldestLedger } = await server.getHealth();
-    // La ventana se corre mientras consultamos: ~10 minutos de margen evitan pedir un ledger ya podado.
+    // La ventana se corre mientras consultamos y ~10 minutos de margen evitan pedir un ledger ya podado.
     pagina = await server.getEvents({ startLedger: oldestLedger + 120, filters: FILTROS, limit: 200 });
   }
-  // El RPC recorre un tramo de ledgers por consulta: se sigue hasta alcanzar el último.
+  // El RPC recorre un tramo de ledgers por consulta y se sigue hasta alcanzar el último.
   for (let i = 0; ; i++) {
     lector.eventos = lector.eventos.concat(pagina.events).slice(-MAX_EVENTOS);
     lector.cursor = pagina.cursor;
@@ -307,7 +310,18 @@ async function invocar<T>(origen: string, metodo: string, ...args: xdr.ScVal[]):
 export const accion = {
   cargar: (quien: string, apuesta: bigint, salida: number, escudo: boolean) =>
     invocar<number>(quien, "cargar", arg.direccion(quien), arg.i128(apuesta), arg.u32(salida), arg.bool(escudo)),
-  despegar: (quien: string) => invocar<Resultado>(quien, "despegar", arg.direccion(quien)),
+  despegar: async (quien: string) => {
+    const intentar = () => invocar<Resultado>(quien, "despegar", arg.direccion(quien));
+    try {
+      return await intentar();
+    } catch (e) {
+      // El contrato exige un ledger posterior a la carga. Si el jugador fue más
+      // rápido que la red, se espera el próximo ledger y se reintenta una vez.
+      if (!/Error\(Contract, #10\)/.test(String((e as { message?: unknown })?.message ?? e))) throw e;
+      await new Promise((r) => setTimeout(r, SEG_POR_LEDGER * 1000 + 500));
+      return intentar();
+    }
+  },
 };
 
 // ---------- Formato ----------

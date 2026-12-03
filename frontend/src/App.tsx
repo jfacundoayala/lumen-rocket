@@ -111,11 +111,11 @@ export default function App() {
   const [hashDespegue, setHashDespegue] = useState<string>();
   // El resultado se guarda aquí mientras corre la animación.
   const pendiente = useRef<Resultado | null>(null);
-  // Vuelo de práctica: mismo sorteo que el contrato, local y sin XLM.
+  // Vuelo de práctica con el mismo sorteo que el contrato, local y sin XLM.
   const practica = useRef(false);
   const [practicaTexto, setPracticaTexto] = useState("");
 
-  // Logros: se recalculan con el récord; los nuevos se anuncian tras cada vuelo.
+  // Los logros se recalculan con el récord y los nuevos se anuncian tras cada vuelo.
   const [versionLogros, setVersionLogros] = useState(0);
   const [nuevosLogros, setNuevosLogros] = useState<string[]>([]);
   const logrosPrevios = useRef<Set<string> | null>(null);
@@ -158,7 +158,7 @@ export default function App() {
     try {
       setEnVivo(await eventosRecientes());
     } catch {
-      // Los eventos son un extra: si el RPC falla, el juego sigue.
+      // Los eventos son un extra. Si el RPC falla, el juego sigue.
     }
   }, []);
 
@@ -215,7 +215,7 @@ export default function App() {
     logrosPrevios.current = obtenidos;
   }, [obtenidos, perfil]);
 
-  // TTL real de cada dato: se vuelve a leer al cambiar el estado del jugador.
+  // El TTL real de cada dato se vuelve a leer al cambiar el estado del jugador.
   useEffect(() => {
     if (!CONTRACT_ID) return;
     const leerTtls = () =>
@@ -365,7 +365,7 @@ export default function App() {
   const salidaVisible = lanzamiento?.salida_x100 ?? (salidaValida ? salida! : 200);
   const ocupado = fase !== "libre";
 
-  // Atajo: Espacio despega si hay combustible; si no, hace un vuelo de práctica.
+  // Espacio despega si hay combustible y si no hace un vuelo de práctica.
   const atajo = useRef(() => {});
   atajo.current = () => {
     if (ocupado) return;
@@ -584,7 +584,7 @@ export default function App() {
                   <span>
                     <strong>Escudo diario.</strong>{" "}
                     {escudoListo
-                      ? "Si el cohete explota antes de tu salida, recuperas la mitad."
+                      ? "Si el cohete explota antes de tu salida, tu racha no se corta."
                       : `Ya lo usaste hoy. Vuelve en ${duracion(escudoRestante)}.`}
                   </span>
                   <input
@@ -629,7 +629,7 @@ export default function App() {
                 <p className="detalle">
                   Cargaste <strong>{xlm(lanzamiento.apuesta)} XLM</strong> con salida en{" "}
                   <strong>{mult(lanzamiento.salida_x100)}</strong>
-                  {lanzamiento.escudo && " y escudo"}. El punto de explosión ya está sorteado y guardado en secreto.
+                  {lanzamiento.escudo && " y escudo"}. El punto de explosión ya está sorteado y no cambia.
                 </p>
                 <BarraTtl
                   titulo={evaporado ? "El combustible se evaporó" : "Combustible (almacenamiento temporal)"}
@@ -675,11 +675,11 @@ export default function App() {
           <ol>
             <li>
               <strong>Carga combustible.</strong> Apuesta XLM de Testnet y elige en qué multiplicador saltar, de 1.10x a
-              50x. El contrato sortea en secreto dónde explota el cohete.
+              50x. El contrato sortea dónde explota el cohete y lo deja fijo.
             </li>
             <li>
               <strong>Despega.</strong> Si el cohete llega a tu multiplicador antes de explotar, cobras apuesta ×
-              multiplicador. Si explota antes, pierdes la apuesta, o la mitad si activaste el escudo.
+              multiplicador. Si explota antes, pierdes la apuesta, y el escudo cuida tu racha.
             </li>
             <li>
               <strong>Tienes 15 minutos</strong> para despegar. Después el combustible se evapora y la apuesta queda en la

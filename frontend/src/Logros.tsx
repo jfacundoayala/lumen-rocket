@@ -2,7 +2,7 @@ import { Flame, Lock, Medal, Orbit, Rocket, Satellite, Shield, Sparkles, Target,
 import type { Perfil, Resultado } from "./stellar";
 
 /**
- * Logros del jugador. La mayoría salen del récord guardado en el contrato;
+ * Logros del jugador. La mayoría salen del récord guardado en el contrato,
  * los de "saltar alto" se recuerdan en este navegador.
  */
 export type Logro = { id: string; icono: LucideIcon; nombre: string; detalle: string };
