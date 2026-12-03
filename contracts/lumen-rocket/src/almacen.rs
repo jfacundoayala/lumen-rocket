@@ -7,7 +7,9 @@
 
 use soroban_sdk::{Address, Env, Vec};
 
-use crate::tipos::{ClaveGlobal, ClaveJugador, ClaveSemana, Config, Lanzamiento, Perfil, Puesto, Racha};
+use crate::tipos::{
+    ClaveGlobal, ClaveJugador, ClaveSemana, Config, Lanzamiento, Perfil, Puesto, Racha,
+};
 
 /// ~5 s por ledger → 17.280 ledgers por día.
 pub const LEDGERS_DIA: u32 = 17_280;
@@ -185,8 +187,12 @@ pub fn escudo_listo_en(env: &Env, jugador: &Address) -> u32 {
 
 pub fn gastar_escudo(env: &Env, jugador: &Address) {
     let clave = ClaveJugador::Escudo(jugador.clone());
-    env.storage().temporary().set(&clave, &env.ledger().sequence());
-    env.storage().temporary().extend_ttl(&clave, TTL_ESCUDO, TTL_ESCUDO);
+    env.storage()
+        .temporary()
+        .set(&clave, &env.ledger().sequence());
+    env.storage()
+        .temporary()
+        .extend_ttl(&clave, TTL_ESCUDO, TTL_ESCUDO);
 }
 
 // ---------- Persistente: perfil ----------

@@ -11,8 +11,8 @@ mod test;
 
 use soroban_sdk::{contract, contractimpl, panic_with_error, token, Address, Env, Vec};
 
-pub use tipos::*;
 pub use juego::{SALIDAS, SALIDA_MAX, SALIDA_MIN};
+pub use tipos::*;
 
 #[contract]
 pub struct LumenRocket;
@@ -20,7 +20,13 @@ pub struct LumenRocket;
 #[contractimpl]
 impl LumenRocket {
     /// Se ejecuta una sola vez, al desplegar.
-    pub fn __constructor(env: Env, admin: Address, token: Address, apuesta_min: i128, apuesta_max: i128) {
+    pub fn __constructor(
+        env: Env,
+        admin: Address,
+        token: Address,
+        apuesta_min: i128,
+        apuesta_max: i128,
+    ) {
         validar_limites(&env, apuesta_min, apuesta_max);
         almacen::guardar_config(
             &env,
@@ -41,7 +47,13 @@ impl LumenRocket {
     /// de tu salida, recuperas la mitad. Se gasta al activarlo y vuelve en 24 h.
     /// El contrato sortea en secreto el punto de explosión.
     /// Devuelve el último ledger en el que se puede despegar.
-    pub fn cargar(env: Env, jugador: Address, apuesta: i128, salida_x100: u32, escudo: bool) -> u32 {
+    pub fn cargar(
+        env: Env,
+        jugador: Address,
+        apuesta: i128,
+        salida_x100: u32,
+        escudo: bool,
+    ) -> u32 {
         jugador.require_auth();
         let config = almacen::config(&env);
 
@@ -72,7 +84,7 @@ impl LumenRocket {
             }
             almacen::gastar_escudo(&env, &jugador);
         }
-        tk.transfer(&jugador, &env.current_contract_address(), &apuesta);
+        tk.transfer(&jugador, env.current_contract_address(), &apuesta);
 
         let vence_en = env.ledger().sequence() + almacen::VENTANA_LANZAMIENTO;
         let lanzamiento = Lanzamiento {
@@ -119,7 +131,11 @@ impl LumenRocket {
             panic_with_error!(&env, Error::MontoInvalido);
         }
         let config = almacen::config(&env);
-        token::Client::new(&env, &config.token).transfer(&de, &env.current_contract_address(), &monto);
+        token::Client::new(&env, &config.token).transfer(
+            &de,
+            env.current_contract_address(),
+            &monto,
+        );
         almacen::extender_instancia(&env);
     }
 
@@ -130,7 +146,11 @@ impl LumenRocket {
         if monto <= 0 {
             panic_with_error!(&env, Error::MontoInvalido);
         }
-        token::Client::new(&env, &config.token).transfer(&env.current_contract_address(), &a, &monto);
+        token::Client::new(&env, &config.token).transfer(
+            &env.current_contract_address(),
+            &a,
+            &monto,
+        );
         almacen::extender_instancia(&env);
     }
 
@@ -177,7 +197,8 @@ impl LumenRocket {
     /// Apuesta máxima aceptada hoy para una salida (límite del admin y de la banca).
     pub fn apuesta_max(env: Env, salida_x100: u32) -> i128 {
         let config = almacen::config(&env);
-        let banca = token::Client::new(&env, &config.token).balance(&env.current_contract_address());
+        let banca =
+            token::Client::new(&env, &config.token).balance(&env.current_contract_address());
         let por_banca = juego::apuesta_max_por_banca(banca, salida_x100);
         if por_banca < config.apuesta_max {
             por_banca
@@ -226,9 +247,17 @@ impl LumenRocket {
 fn cerrar_vuelo(env: &Env, jugador: &Address, l: &Lanzamiento, evaporado: bool) -> Resultado {
     let gano = !evaporado && l.explosion_x100 >= l.salida_x100;
     // Lo que se le devuelve al jugador: el premio si gana, o la mitad si el escudo lo salvó.
-    let premio = if gano { juego::pago(l.apuesta, l.salida_x100) } else { 0 };
+    let premio = if gano {
+        juego::pago(l.apuesta, l.salida_x100)
+    } else {
+        0
+    };
     let escudo = !gano && !evaporado && l.escudo;
-    let reembolso_teorico = if escudo { l.apuesta * juego::ESCUDO_REEMBOLSO_PCT / 100 } else { 0 };
+    let reembolso_teorico = if escudo {
+        l.apuesta * juego::ESCUDO_REEMBOLSO_PCT / 100
+    } else {
+        0
+    };
     let mut pago = 0;
     let mut reembolso = 0;
     if premio > 0 || reembolso_teorico > 0 {
