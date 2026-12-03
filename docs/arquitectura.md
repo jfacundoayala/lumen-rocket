@@ -84,7 +84,7 @@ Cuando un jugador pierde, el contrato calcula `ganancia_de(perdido, banca, reser
 | `Logros.tsx` | Logros derivados del perfil on-chain. |
 | `sonido.ts` | Efectos con Web Audio, apagados por defecto. |
 
-Las lecturas se hacen simulando transacciones contra el RPC, sin firma ni costo. Los vuelos en vivo salen de `getEvents` filtrando el evento `vuelo`. El TTL de cada entrada se lee con `getLedgerEntries`, armando las mismas claves que usa el contrato (`ClaveJugador`, `ClaveSemana` y la instancia).
+Las lecturas se hacen simulando transacciones contra el RPC, sin firma ni costo. El panel en vivo sale de `getEvents` con dos filtros, uno para el evento `vuelo` y otro para `ganancia`, así cada envío a la tesorería aparece junto al vuelo que lo generó. El TTL de cada entrada se lee con `getLedgerEntries`, armando las mismas claves que usa el contrato (`ClaveJugador`, `ClaveSemana` y la instancia).
 
 El vuelo de práctica reproduce el sorteo del contrato en el navegador con la ventaja que publica `config()`, sin tocar la red.
 

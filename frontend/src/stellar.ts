@@ -64,6 +64,8 @@ export type VueloEnVivo = {
   ledger: number;
   hash: string;
 };
+export type GananciaEnVivo = { id: string; monto: bigint; total: bigint; ledger: number; hash: string };
+export type EventoEnVivo = ({ tipo: "vuelo" } & VueloEnVivo) | ({ tipo: "ganancia" } & GananciaEnVivo);
 export type Reglas = { apuesta_min: bigint; apuesta_max: bigint; reserva: bigint; ventaja_pct: number };
 export type Config = { admin: string; token: string; tesoreria: string; reglas: Reglas };
 
@@ -222,29 +224,35 @@ export async function ttlsEnRed(quien: string | undefined, semana: number | unde
   return resultado;
 }
 
-// ---------- Eventos: vuelos en vivo ----------
+// ---------- Eventos en vivo ----------
 
 const TOPICO_VUELO = xdr.ScVal.scvSymbol("vuelo").toXDR("base64");
+const TOPICO_GANANCIA = xdr.ScVal.scvSymbol("ganancia").toXDR("base64");
 
-/** Últimos vuelos de todos los jugadores, leídos de los eventos del contrato. */
-export async function vuelosRecientes(desdeLedgers = 2_000): Promise<VueloEnVivo[]> {
+/**
+ * Vuelos de todos los jugadores y envíos a la tesorería, leídos de los eventos
+ * del contrato. El más reciente primero.
+ */
+export async function eventosRecientes(desdeLedgers = 2_000): Promise<EventoEnVivo[]> {
   if (!CONTRACT_ID) return [];
   const ultimo = (await server.getLatestLedger()).sequence;
   const res = await server.getEvents({
     startLedger: Math.max(1, ultimo - desdeLedgers),
-    filters: [{ type: "contract", contractIds: [CONTRACT_ID], topics: [[TOPICO_VUELO, "*"]] }],
+    filters: [
+      { type: "contract", contractIds: [CONTRACT_ID], topics: [[TOPICO_VUELO, "*"]] },
+      { type: "contract", contractIds: [CONTRACT_ID], topics: [[TOPICO_GANANCIA]] },
+    ],
     limit: 100,
   });
   return res.events
-    .map((e) => {
+    .map((e): EventoEnVivo => {
+      const base = { id: e.id, ledger: e.ledger, hash: e.txHash };
+      if (e.topic[0].toXDR("base64") === TOPICO_GANANCIA) {
+        const { monto, total } = scValToNative(e.value) as { monto: bigint; total: bigint };
+        return { tipo: "ganancia", ...base, monto, total };
+      }
       const datos = scValToNative(e.value) as Omit<VueloEnVivo, "id" | "jugador" | "ledger" | "hash">;
-      return {
-        ...datos,
-        id: e.id,
-        jugador: scValToNative(e.topic[1]) as string,
-        ledger: e.ledger,
-        hash: e.txHash,
-      };
+      return { tipo: "vuelo", ...base, ...datos, jugador: scValToNative(e.topic[1]) as string };
     })
     .reverse();
 }

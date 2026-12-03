@@ -14,7 +14,7 @@ import {
   type Racha,
   type Resultado,
   type Semana,
-  type VueloEnVivo,
+  type EventoEnVivo,
 } from "./stellar";
 
 export const VENTANA_RACHA = 17_280; // ledgers (24 h), igual que en el contrato
@@ -309,7 +309,7 @@ export function PanelRanking({
 
 // ---------- En vivo ----------
 
-export function PanelEnVivo({ vuelos, ultimos, yo }: { vuelos: VueloEnVivo[]; ultimos: number[]; yo?: string }) {
+export function PanelEnVivo({ eventos, ultimos, yo }: { eventos: EventoEnVivo[]; ultimos: number[]; yo?: string }) {
   return (
     <section className="tarjeta">
       <h2>
@@ -324,29 +324,38 @@ export function PanelEnVivo({ vuelos, ultimos, yo }: { vuelos: VueloEnVivo[]; ul
           ))}
         </div>
       )}
-      {vuelos.length ? (
+      {eventos.length ? (
         <ul className="en-vivo">
-          {vuelos.slice(0, 8).map((v) => (
-            <li key={v.id}>
-              <a href={`${EXPLORADOR}/tx/${v.hash}`} target="_blank" rel="noreferrer">
-                {v.jugador === yo ? "Tú" : corta(v.jugador)}
-              </a>
-              <span className="resultado-vivo">
-                {v.evaporado ? (
-                  <span className="suave">evaporado</span>
-                ) : v.gano ? (
-                  <span className="verde">
-                    +{xlm(v.pago)} XLM en {mult(v.salida_x100)}
-                  </span>
-                ) : (
-                  <span className="rojo">
-                    explotó en {mult(v.explosion_x100)}
-                    {v.reembolso > 0n && " · escudo"}
-                  </span>
-                )}
-              </span>
-            </li>
-          ))}
+          {eventos.slice(0, 8).map((v) =>
+            v.tipo === "ganancia" ? (
+              <li key={v.id} className="tesoreria">
+                <a href={`${EXPLORADOR}/tx/${v.hash}`} target="_blank" rel="noreferrer">
+                  Tesorería
+                </a>
+                <span className="resultado-vivo">+{xlm(v.monto)} XLM de ganancia</span>
+              </li>
+            ) : (
+              <li key={v.id}>
+                <a href={`${EXPLORADOR}/tx/${v.hash}`} target="_blank" rel="noreferrer">
+                  {v.jugador === yo ? "Tú" : corta(v.jugador)}
+                </a>
+                <span className="resultado-vivo">
+                  {v.evaporado ? (
+                    <span className="suave">evaporado</span>
+                  ) : v.gano ? (
+                    <span className="verde">
+                      +{xlm(v.pago)} XLM en {mult(v.salida_x100)}
+                    </span>
+                  ) : (
+                    <span className="rojo">
+                      explotó en {mult(v.explosion_x100)}
+                      {v.reembolso > 0n && " · escudo"}
+                    </span>
+                  )}
+                </span>
+              </li>
+            ),
+          )}
         </ul>
       ) : (
         <p className="detalle">Todavía no despegó ningún cohete.</p>
