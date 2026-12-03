@@ -323,6 +323,16 @@ export default function App() {
           />
 
           {resultado && <ResultadoVuelo r={resultado} hashCarga={hashCarga} hashDespegue={hashDespegue} />}
+          {resultado && !lanzamiento && direccion && apuesta !== null && salidaValida && (
+            <button
+              className="boton repetir"
+              onClick={onCargar}
+              disabled={ocupado || !!problema}
+              title={problema || "Carga otra vez con la misma apuesta y salida"}
+            >
+              {fase === "cargando" ? "Firmando…" : `🔁 Repetir: ${xlm(apuesta)} XLM a ${mult(salida!)}${usarEscudo ? " 🛡️" : ""}`}
+            </button>
+          )}
           {aviso && !resultado && <div className="aviso">{aviso}</div>}
           {error && <div className="error">{error}</div>}
 
