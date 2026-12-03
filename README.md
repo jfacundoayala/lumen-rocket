@@ -6,7 +6,7 @@ Minijuego tipo *crash* con toda la lógica en un contrato inteligente de **Stell
 
 | | |
 |---|---|
-| 🎮 **Jugar** | _(enlace de Vercel — se completa al publicar)_ |
+| 🎮 **Jugar** | **[jfacundoayala.github.io/lumen-rocket](https://jfacundoayala.github.io/lumen-rocket/)** |
 | 📜 **Contrato en Testnet** | `CDMMR4YDBIRJ2JXZ7SQKEWAELFEIV63P3XUI5ESDAB4MO7MNHCOR7ZQD` |
 | 🔎 **Explorador** | [Ver el contrato en stellar.expert](https://stellar.expert/explorer/testnet/contract/CDMMR4YDBIRJ2JXZ7SQKEWAELFEIV63P3XUI5ESDAB4MO7MNHCOR7ZQD) |
 
@@ -136,5 +136,5 @@ npm install
 npm run dev
 ```
 
-**Stack:** Rust + soroban-sdk 30 · React 19 + Vite + TypeScript · @stellar/stellar-sdk · Stellar Wallets Kit v2 · Vercel.
+**Stack:** Rust + soroban-sdk 30 · React 19 + Vite + TypeScript · @stellar/stellar-sdk · Stellar Wallets Kit v2 · GitHub Pages (se publica solo en cada push a `main`).
 
