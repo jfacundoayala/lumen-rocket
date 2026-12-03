@@ -36,7 +36,7 @@ Lo que separa a Lumen Rocket de cualquier crash de casino es dónde vive la verd
 
 ## Más que un vuelo
 
-- **Escudo diario.** Una vez cada 24 horas puedes volar protegido. Si el cohete explota antes de tu salida, recuperas la mitad.
+- **Escudo diario.** Una vez cada 24 horas puedes volar protegido. Si el cohete explota antes de tu salida, tu racha sigue en pie.
 - **Rachas.** Encadena victorias saltando en x2 o más alto. Veinticuatro horas sin jugar y la racha se apaga.
 - **Temporadas semanales.** Top 10 de esta semana, de la anterior y de todos los tiempos, sin que nadie tenga que reiniciar nada.
 - **Vuelos en vivo.** Lo que juega el resto aparece al instante, leído directo de los eventos del contrato.
@@ -66,7 +66,9 @@ Una casa que no puede pagar no es una casa. Por eso el dinero se mueve con tres 
 - **La reserva va primero.** Cada apuesta perdida rellena la banca hasta su piso de 9.000 XLM antes de cualquier otra cosa.
 - **El excedente es la ganancia de Lumen.** Lo que supera la reserva viaja a la tesorería del proyecto en la misma transacción, suma al contador `ganancia_total` y deja un evento `ganancia` en la cadena.
 
-Cualquiera puede leer la reserva, la banca y la ganancia acumulada desde el panel **Reglas de la casa** o desde el explorador. Las ganancias de Lumen se ven igual que los premios de los jugadores, con su transacción y su monto.
+- **La reserva no se toca.** El admin solo puede retirar lo que pasa de la reserva, y la reserva solo puede subir. Ni siquiera el dueño del contrato puede llevarse la plata que paga los premios.
+
+Cualquiera puede leer la reserva, la banca y la ganancia acumulada desde el panel **Reglas de la casa** o desde el explorador. Las ganancias de Lumen se ven igual que los premios de los jugadores, con su transacción y su monto, y cada depósito, retiro o cambio de reglas deja su propio evento.
 
 ## TTL, la memoria con fecha de vencimiento
 
@@ -90,17 +92,19 @@ En pantalla ese tiempo se ve con barras que se vacían. El panel **TTL en la red
 | Ataque | Por qué no funciona |
 |---|---|
 | Simular el despegue y enviarlo solo si gana | La explosión se sortea al cargar. Cuando firmas el despegue ya está fija. |
-| Un contrato intermediario que revierte si pierde | Al cargar no hay resultado que mirar porque el contrato no lo devuelve ni lo expone. |
+| Un contrato intermediario que carga, despega y revierte si pierde | Carga y despegue nunca comparten ledger. Un test lo prueba con un contrato atacante que choca contra `DespegueAnticipado`. |
 | Leer la explosión desde el ledger | Apuesta y salida ya están fijadas y la única salida es no despegar, que también pierde. |
 | Estirar el TTL para congelar un lanzamiento | El contrato verifica `vence_en` por su cuenta. |
 | Vaciar la banca con un solo vuelo | Ningún premio posible supera el 5 % de la banca. |
+| Muchas cuentas exprimiendo el escudo | El escudo cuida la racha y no devuelve dinero, así ningún vuelo tiene valor esperado positivo. |
+| El admin vaciando la banca | `retirar_banca` no puede tocar la reserva y `set_reglas` no puede bajarla. |
 | Firmas ajenas | `cargar` y `despegar` exigen la firma del jugador. `set_reglas` y `retirar_banca` exigen la del admin. |
 
-Lo que todavía no resuelve, dicho de frente. El PRNG de Soroban alcanza para Testnet pero no para dinero real, que pediría aleatoriedad verificable externa. El admin puede ajustar las reglas dentro de límites que el contrato valida y retirar fondos de la banca, pero nunca tocar partidas en curso ni récords.
+Lo que todavía no resuelve, dicho de frente. El PRNG de Soroban alcanza para Testnet pero no para dinero real, que pediría aleatoriedad verificable externa. El punto de explosión queda en el ledger y se puede leer, aunque no sirve de nada con la apuesta ya fijada. Si muchos jugadores cargan apuestas máximas a la vez, la banca podría quedar corta y el último ganador cobraría lo que haya, algo que el tope del 5 % hace muy improbable. Y un combustible que nadie vuelve a tocar se borra con su TTL sin sumar al perfil.
 
 ## Bajo el capó
 
-42 tests del contrato corren en cada push junto con `cargo fmt`, `clippy` sin warnings y la compilación a WASM. El frontend se publica solo en GitHub Pages.
+45 tests del contrato corren en cada push junto con `cargo fmt`, `clippy` sin warnings y la compilación a WASM. El frontend se publica solo en GitHub Pages.
 
 ```bash
 cargo test                 # tests del contrato

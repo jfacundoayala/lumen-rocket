@@ -39,8 +39,8 @@ El sorteo ocurre en la primera transacción y el resultado se aplica en la segun
 | `juego.rs` | Reglas puras sin almacenamiento. Sorteo, pago, tope por banca, ganancia y rankings. |
 | `almacen.rs` | Lectura y escritura de cada dato con su tipo de almacenamiento y su TTL. |
 | `tipos.rs` | Estructuras, claves y códigos de error. |
-| `eventos.rs` | Eventos `cargado`, `vuelo` y `ganancia`. |
-| `test.rs` | 42 tests unitarios con el entorno de pruebas de Soroban. |
+| `eventos.rs` | Eventos `cargado`, `vuelo`, `ganancia`, `deposito`, `retiro` y `reglas`. |
+| `test.rs` | 45 tests unitarios con el entorno de pruebas de Soroban. |
 
 Toda decisión de vida útil vive en `almacen.rs`. Las reglas de `juego.rs` no conocen el almacenamiento, y eso permite probarlas en aislamiento, por ejemplo la distribución del sorteo con 100.000 muestras o el reparto entre reserva y tesorería.
 
@@ -57,7 +57,9 @@ pub struct Reglas {
 }
 ```
 
-Cuando un jugador pierde, el contrato calcula `ganancia_de(perdido, banca, reserva)`. El resultado es lo que la banca tiene por encima de la reserva, sin pasar de lo que se perdió en ese vuelo y nunca negativo. Ese monto se transfiere a la tesorería, se suma a `ganancia_total` y se publica en un evento `ganancia`. Con el escudo activo solo cuenta la parte que no se devolvió, y un combustible evaporado se trata como una pérdida completa.
+Cuando un jugador pierde, el contrato calcula `ganancia_de(perdido, banca, reserva)`. El resultado es lo que la banca tiene por encima de la reserva, sin pasar de lo que se perdió en ese vuelo y nunca negativo. Ese monto se transfiere a la tesorería, se suma a `ganancia_total` y se publica en un evento `ganancia`. El escudo no devuelve dinero, así que con escudo la apuesta perdida cuenta entera, igual que un combustible evaporado.
+
+El admin no puede vaciar lo que paga los premios. `retirar_banca` rechaza cualquier monto que deje la banca por debajo de la reserva y `set_reglas` rechaza una reserva menor a la vigente.
 
 ### Errores
 
@@ -72,6 +74,9 @@ Cuando un jugador pierde, el contrato calcula `ganancia_de(perdido, banca, reser
 | 7 | `ReglasInvalidas` | Apuesta mínima no positiva, máximo menor que mínimo o reserva negativa. |
 | 8 | `EscudoNoDisponible` | El escudo todavía se está recargando. |
 | 9 | `VentajaInvalida` | La ventaja de la casa está fuera de 1 a 20 %. |
+| 10 | `DespegueAnticipado` | Se intenta despegar en el mismo ledger de la carga. |
+| 11 | `RetiroSobreReserva` | El retiro dejaría la banca por debajo de la reserva. |
+| 12 | `ReservaEnBaja` | Las reglas nuevas bajan la reserva. |
 
 ## Frontend
 
@@ -95,6 +100,8 @@ El vuelo de práctica reproduce el sorteo del contrato en el navegador con la ve
 - **Temporadas sin código de limpieza.** El ranking semanal usa almacenamiento temporal con clave por número de semana y al vencer desaparece solo.
 - **Tope de premio por banca.** Ninguna apuesta puede ganar más del 5 % de la banca, para que un solo vuelo no la vacíe.
 - **Reserva antes que ganancia.** La banca se rellena hasta su piso antes de enviar algo a la tesorería, así la capacidad de pago se recupera sola después de una mala racha de la casa.
+- **Carga y despegue en ledgers distintos.** Si pudieran ir en la misma transacción, un contrato intermediario vería el resultado y revertiría cada derrota. El lanzamiento guarda `cargado_en` y `despegar` exige un ledger posterior. El frontend reintenta solo si el jugador fue más rápido que la red.
+- **Escudo sin dinero.** Un escudo que devolviera parte de la apuesta dejaría valor esperado positivo, y con cuentas gratis alguien podría exprimirlo hasta vaciar la banca. Por eso protege la racha.
 - **Reglas en un struct.** `Reglas` agrupa límites, reserva y ventaja, se valida en un solo lugar y se cambia con `set_reglas`. Los lanzamientos ya sorteados no se ven afectados.
 - **Ganancia observable.** Cada envío a la tesorería deja un evento y suma a un contador en la instancia, para que cualquiera pueda auditarlo sin indexador.
 - **PRNG de Soroban.** Suficiente para Testnet. Con dinero real haría falta aleatoriedad verificable externa.
