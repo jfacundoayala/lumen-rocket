@@ -170,3 +170,12 @@ a { color: #9fb0ff; }
 
 /* ---------- Repetir vuelo ---------- */
 .boton.repetir { width: 100%; margin-top: 4px; background: linear-gradient(135deg, #2ee6a0, #2bb3e6); color: #04111f; }
+
+/* ---------- Logros ---------- */
+.logros { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.logro { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 8px 4px; border-radius: 10px; background: #0a0e2a; border: 1px solid var(--borde); opacity: .45; text-align: center; }
+.logro.ok { opacity: 1; border-color: #806a1c; background: #2a2208; }
+.logro .icono { font-size: 22px; }
+.logro .nombre { font-size: 11px; color: var(--suave); line-height: 1.2; }
+.logro.ok .nombre { color: var(--texto); }
+.logro-nuevo { background: #2a2208; border-color: #806a1c; }
