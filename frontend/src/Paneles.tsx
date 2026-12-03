@@ -495,7 +495,7 @@ export function PanelCasa({ config, banca, ganancia }: { config?: Config; banca?
         </div>
         <div>
           <dt>Ganancia</dt>
-          <dd>{ganancia !== undefined ? `${xlm(ganancia, 0)} XLM` : "—"}</dd>
+          <dd>{ganancia !== undefined ? `${xlm(ganancia, ganancia % 10_000_000n === 0n ? 0 : 2)} XLM` : "—"}</dd>
         </div>
       </dl>
       <div className="ttl">
