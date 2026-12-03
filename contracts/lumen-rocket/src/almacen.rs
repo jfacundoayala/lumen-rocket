@@ -1,0 +1,141 @@
+//! Almacenamiento y TTL de Lumen Rocket.
+//!
+//! Regla de oro: el TTL limpia, el contrato decide. Cualquiera puede extender el TTL
+//! de cualquier entrada, así que los vencimientos del juego (15 min del lanzamiento,
+//! 24 h de la racha) se verifican con números de ledger guardados en el dato.
+//! El TTL solo garantiza que lo vencido desaparezca solo y no cueste renta.
+
+use soroban_sdk::{Address, Env, Vec};
+
+use crate::tipos::{ClaveGlobal, ClaveJugador, Config, Lanzamiento, Perfil, Puesto, Racha};
+
+/// ~5 s por ledger → 17.280 ledgers por día.
+pub const LEDGERS_DIA: u32 = 17_280;
+pub const LEDGERS_HORA: u32 = 720;
+
+/// Ventana para despegar: 15 minutos (regla del juego).
+pub const VENTANA_LANZAMIENTO: u32 = 180;
+/// TTL del lanzamiento: la ventana + 1 hora de margen para que el jugador
+/// todavía vea "se evaporó". Después se borra solo.
+pub const TTL_LANZAMIENTO: u32 = VENTANA_LANZAMIENTO + LEDGERS_HORA;
+
+/// La racha se apaga si no juegas en 24 h (regla del juego).
+pub const VENTANA_RACHA: u32 = LEDGERS_DIA;
+/// TTL de la racha: la ventana + 1 hora de margen.
+pub const TTL_RACHA: u32 = VENTANA_RACHA + LEDGERS_HORA;
+
+/// Perfil del jugador: se extiende a 30 días cada vez que juega (si le quedan < 29).
+/// Si deja de jugar se archiva (no se borra) y se restaura solo cuando vuelve.
+pub const PERFIL_UMBRAL: u32 = 29 * LEDGERS_DIA;
+pub const PERFIL_EXTENDER_A: u32 = 30 * LEDGERS_DIA;
+
+/// Instancia (config, top 10, últimos vuelos y el código del contrato).
+pub const INSTANCIA_UMBRAL: u32 = 29 * LEDGERS_DIA;
+pub const INSTANCIA_EXTENDER_A: u32 = 30 * LEDGERS_DIA;
+
+// ---------- Instancia (estado global) ----------
+
+/// Se llama en cada invocación: mantiene vivo el contrato y su estado global.
+pub fn extender_instancia(env: &Env) {
+    env.storage()
+        .instance()
+        .extend_ttl(INSTANCIA_UMBRAL, INSTANCIA_EXTENDER_A);
+}
+
+pub fn config(env: &Env) -> Config {
+    env.storage().instance().get(&ClaveGlobal::Config).unwrap()
+}
+
+pub fn guardar_config(env: &Env, config: &Config) {
+    env.storage().instance().set(&ClaveGlobal::Config, config);
+}
+
+pub fn top10(env: &Env) -> Vec<Puesto> {
+    env.storage()
+        .instance()
+        .get(&ClaveGlobal::Top10)
+        .unwrap_or(Vec::new(env))
+}
+
+pub fn guardar_top10(env: &Env, top: &Vec<Puesto>) {
+    env.storage().instance().set(&ClaveGlobal::Top10, top);
+}
+
+pub fn ultimos(env: &Env) -> Vec<u32> {
+    env.storage()
+        .instance()
+        .get(&ClaveGlobal::Ultimos)
+        .unwrap_or(Vec::new(env))
+}
+
+pub fn guardar_ultimos(env: &Env, ultimos: &Vec<u32>) {
+    env.storage().instance().set(&ClaveGlobal::Ultimos, ultimos);
+}
+
+// ---------- Temporal: lanzamiento pendiente ----------
+
+pub fn lanzamiento(env: &Env, jugador: &Address) -> Option<Lanzamiento> {
+    env.storage()
+        .temporary()
+        .get(&ClaveJugador::Lanzamiento(jugador.clone()))
+}
+
+pub fn guardar_lanzamiento(env: &Env, jugador: &Address, l: &Lanzamiento) {
+    let clave = ClaveJugador::Lanzamiento(jugador.clone());
+    env.storage().temporary().set(&clave, l);
+    // TTL fijo desde la carga: no se vuelve a extender nunca.
+    env.storage()
+        .temporary()
+        .extend_ttl(&clave, TTL_LANZAMIENTO, TTL_LANZAMIENTO);
+}
+
+pub fn borrar_lanzamiento(env: &Env, jugador: &Address) {
+    env.storage()
+        .temporary()
+        .remove(&ClaveJugador::Lanzamiento(jugador.clone()));
+}
+
+// ---------- Temporal: racha ----------
+
+/// Racha vigente: si pasaron más de 24 h desde la última jugada, vale 0
+/// aunque la entrada siga viva (alguien pudo haber extendido su TTL).
+pub fn racha_vigente(env: &Env, jugador: &Address) -> u32 {
+    let r: Option<Racha> = env
+        .storage()
+        .temporary()
+        .get(&ClaveJugador::Racha(jugador.clone()));
+    match r {
+        Some(r) if env.ledger().sequence() <= r.ultimo_ledger + VENTANA_RACHA => r.actual,
+        _ => 0,
+    }
+}
+
+pub fn guardar_racha(env: &Env, jugador: &Address, actual: u32) {
+    let clave = ClaveJugador::Racha(jugador.clone());
+    let r = Racha {
+        actual,
+        ultimo_ledger: env.ledger().sequence(),
+    };
+    env.storage().temporary().set(&clave, &r);
+    // Cada jugada renueva las 24 h.
+    env.storage()
+        .temporary()
+        .extend_ttl(&clave, TTL_RACHA, TTL_RACHA);
+}
+
+// ---------- Persistente: perfil ----------
+
+pub fn perfil(env: &Env, jugador: &Address) -> Perfil {
+    env.storage()
+        .persistent()
+        .get(&ClaveJugador::Perfil(jugador.clone()))
+        .unwrap_or_default()
+}
+
+pub fn guardar_perfil(env: &Env, jugador: &Address, p: &Perfil) {
+    let clave = ClaveJugador::Perfil(jugador.clone());
+    env.storage().persistent().set(&clave, p);
+    env.storage()
+        .persistent()
+        .extend_ttl(&clave, PERFIL_UMBRAL, PERFIL_EXTENDER_A);
+}
