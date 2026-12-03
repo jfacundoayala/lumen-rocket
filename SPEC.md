@@ -1,4 +1,6 @@
-# SPEC — Juego del cohete en Stellar (nombre a definir)
+# SPEC inicial — Lumen Rocket
+
+> Documento de diseño del comienzo del proyecto. Después se sumaron la salida libre (x1.10 a x50), el escudo diario y el ranking semanal: la versión final está en el [README](README.md).
 
 **En una frase:** cargás combustible con XLM, elegís en qué multiplicador bajarte y despegás: si el cohete llega a tu multiplicador antes de explotar, cobrás.
 
