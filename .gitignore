@@ -19,3 +19,4 @@ deploy/keys*.json
 Thumbs.db
 .vscode/
 .idea/
+contracts/*/test_snapshots/
