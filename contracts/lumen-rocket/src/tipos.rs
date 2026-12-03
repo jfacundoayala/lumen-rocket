@@ -17,10 +17,25 @@ pub enum Error {
     BancaInsuficiente = 5,
     /// Monto inválido (cero o negativo).
     MontoInvalido = 6,
-    /// Límites de apuesta inválidos.
-    LimitesInvalidos = 7,
+    /// Reglas inválidas (límites de apuesta o reserva).
+    ReglasInvalidas = 7,
     /// El escudo diario ya se usó: vuelve 24 h después de activarlo.
     EscudoNoDisponible = 8,
+    /// La ventaja de la casa está fuera del rango permitido.
+    VentajaInvalida = 9,
+}
+
+/// Reglas económicas del juego. Las fija el constructor y solo el admin las cambia.
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Reglas {
+    pub apuesta_min: i128,
+    pub apuesta_max: i128,
+    /// Saldo que la banca conserva para pagar premios. Lo perdido por los
+    /// jugadores rellena primero la banca hasta este monto y el resto es ganancia.
+    pub reserva: i128,
+    /// Ventaja de la casa en %. La chance de llegar a ×m es (100 − ventaja)/100 ÷ m.
+    pub ventaja_pct: u32,
 }
 
 /// Configuración global (vive en el almacenamiento de instancia).
@@ -30,8 +45,9 @@ pub struct Config {
     pub admin: Address,
     /// Contrato del token con el que se apuesta (XLM nativo vía SAC).
     pub token: Address,
-    pub apuesta_min: i128,
-    pub apuesta_max: i128,
+    /// Cuenta de Lumen donde se acumula la ganancia de la casa.
+    pub tesoreria: Address,
+    pub reglas: Reglas,
 }
 
 /// Lanzamiento cargado y todavía sin despegar (almacenamiento temporal).
@@ -110,6 +126,8 @@ pub enum ClaveGlobal {
     Config,
     Top10,
     Ultimos,
+    /// Total enviado a la tesorería desde el despliegue.
+    Ganancia,
 }
 
 /// Ranking de una semana (almacenamiento temporal: se borra solo).

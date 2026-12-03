@@ -1,6 +1,14 @@
 #![no_std]
-//! Lumen Rocket: carga combustible con XLM, elige en qué multiplicador saltar
-//! y despega. Si el cohete llega a tu multiplicador antes de explotar, cobras.
+//! Lumen Rocket, un crash game con todas sus reglas en la cadena.
+//!
+//! El jugador carga combustible con XLM y elige en qué multiplicador saltar.
+//! El contrato sortea el punto de explosión en esa misma transacción y lo
+//! aplica recién al despegar, así nadie puede elegir cuándo jugar mirando el
+//! resultado. Si el cohete llega a la salida, la banca paga apuesta × salida.
+//!
+//! La economía es pública y la ejecuta el contrato. La ventaja de la casa vive
+//! en `Reglas`, la banca mantiene una reserva para cubrir premios y solo lo que
+//! la supera pasa a la tesorería, con un evento `ganancia` por cada envío.
 
 mod almacen;
 mod eventos;
@@ -24,17 +32,17 @@ impl LumenRocket {
         env: Env,
         admin: Address,
         token: Address,
-        apuesta_min: i128,
-        apuesta_max: i128,
+        tesoreria: Address,
+        reglas: Reglas,
     ) {
-        validar_limites(&env, apuesta_min, apuesta_max);
+        validar_reglas(&env, &reglas);
         almacen::guardar_config(
             &env,
             &Config {
                 admin,
                 token,
-                apuesta_min,
-                apuesta_max,
+                tesoreria,
+                reglas,
             },
         );
         almacen::extender_instancia(&env);
@@ -60,7 +68,7 @@ impl LumenRocket {
         if !juego::salida_valida(salida_x100) {
             panic_with_error!(&env, Error::SalidaInvalida);
         }
-        if apuesta < config.apuesta_min || apuesta > config.apuesta_max {
+        if apuesta < config.reglas.apuesta_min || apuesta > config.reglas.apuesta_max {
             panic_with_error!(&env, Error::ApuestaFueraDeRango);
         }
 
@@ -90,7 +98,7 @@ impl LumenRocket {
         let lanzamiento = Lanzamiento {
             apuesta,
             salida_x100,
-            explosion_x100: juego::sortear_explosion(&env),
+            explosion_x100: juego::sortear_explosion(&env, config.reglas.ventaja_pct),
             vence_en,
             escudo,
         };
@@ -154,13 +162,13 @@ impl LumenRocket {
         almacen::extender_instancia(&env);
     }
 
-    /// Solo el admin ajusta la apuesta mínima y máxima.
-    pub fn set_limites(env: Env, apuesta_min: i128, apuesta_max: i128) {
+    /// Solo el admin cambia las reglas. Rigen desde la próxima carga y los
+    /// lanzamientos ya sorteados no cambian.
+    pub fn set_reglas(env: Env, reglas: Reglas) {
         let mut config = almacen::config(&env);
         config.admin.require_auth();
-        validar_limites(&env, apuesta_min, apuesta_max);
-        config.apuesta_min = apuesta_min;
-        config.apuesta_max = apuesta_max;
+        validar_reglas(&env, &reglas);
+        config.reglas = reglas;
         almacen::guardar_config(&env, &config);
         almacen::extender_instancia(&env);
     }
@@ -200,10 +208,10 @@ impl LumenRocket {
         let banca =
             token::Client::new(&env, &config.token).balance(&env.current_contract_address());
         let por_banca = juego::apuesta_max_por_banca(banca, salida_x100);
-        if por_banca < config.apuesta_max {
+        if por_banca < config.reglas.apuesta_max {
             por_banca
         } else {
-            config.apuesta_max
+            config.reglas.apuesta_max
         }
     }
 
@@ -215,6 +223,11 @@ impl LumenRocket {
     pub fn banca(env: Env) -> i128 {
         let config = almacen::config(&env);
         token::Client::new(&env, &config.token).balance(&env.current_contract_address())
+    }
+
+    /// Total enviado a la tesorería de Lumen desde el despliegue.
+    pub fn ganancia_total(env: Env) -> i128 {
+        almacen::ganancia_total(&env)
     }
 
     pub fn ultimos_vuelos(env: Env) -> Vec<u32> {
@@ -258,11 +271,11 @@ fn cerrar_vuelo(env: &Env, jugador: &Address, l: &Lanzamiento, evaporado: bool) 
     } else {
         0
     };
+    let config = almacen::config(env);
+    let tk = token::Client::new(env, &config.token);
     let mut pago = 0;
     let mut reembolso = 0;
     if premio > 0 || reembolso_teorico > 0 {
-        let config = almacen::config(env);
-        let tk = token::Client::new(env, &config.token);
         // Nunca bloquear un pago: si la banca no alcanza, paga lo que haya.
         let banca = tk.balance(&env.current_contract_address());
         let deuda = premio + reembolso_teorico;
@@ -274,6 +287,18 @@ fn cerrar_vuelo(env: &Env, jugador: &Address, l: &Lanzamiento, evaporado: bool) 
         }
         if a_pagar > 0 {
             tk.transfer(&env.current_contract_address(), jugador, &a_pagar);
+        }
+    }
+
+    // Lo perdido rellena la banca hasta la reserva; lo que sobra es ganancia de Lumen.
+    if !gano {
+        let banca = tk.balance(&env.current_contract_address());
+        let monto = juego::ganancia_de(l.apuesta - reembolso, banca, config.reglas.reserva);
+        if monto > 0 {
+            tk.transfer(&env.current_contract_address(), &config.tesoreria, &monto);
+            let total = almacen::ganancia_total(env) + monto;
+            almacen::guardar_ganancia_total(env, total);
+            eventos::Ganancia { monto, total }.publish(env);
         }
     }
 
@@ -342,8 +367,11 @@ fn cerrar_vuelo(env: &Env, jugador: &Address, l: &Lanzamiento, evaporado: bool) 
     }
 }
 
-fn validar_limites(env: &Env, apuesta_min: i128, apuesta_max: i128) {
-    if apuesta_min <= 0 || apuesta_max < apuesta_min {
-        panic_with_error!(env, Error::LimitesInvalidos);
+fn validar_reglas(env: &Env, r: &Reglas) {
+    if !juego::ventaja_valida(r.ventaja_pct) {
+        panic_with_error!(env, Error::VentajaInvalida);
+    }
+    if r.apuesta_min <= 0 || r.apuesta_max < r.apuesta_min || r.reserva < 0 {
+        panic_with_error!(env, Error::ReglasInvalidas);
     }
 }
