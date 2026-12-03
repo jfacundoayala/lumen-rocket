@@ -554,7 +554,7 @@ export default function App() {
   );
 }
 
-/// "1,5" o "1.5" → stroops. null si no es un número válido.
+/** "1,5" o "1.5" → stroops. null si no es un número válido. */
 function aStroops(txt: string): bigint | null {
   const limpio = txt.trim().replace(",", ".");
   if (!/^\d+(\.\d{0,7})?$/.test(limpio)) return null;
@@ -562,7 +562,7 @@ function aStroops(txt: string): bigint | null {
   return BigInt(ent) * STROOPS + BigInt(dec.padEnd(7, "0"));
 }
 
-/// "2.5" o "2,5" → 250 (centésimas). null si no es válido.
+/** "2.5" o "2,5" → 250 (centésimas). null si no es válido. */
 function aSalida(txt: string): number | null {
   const limpio = txt.trim().replace(",", ".").replace(/^x/i, "");
   if (!/^\d+(\.\d{0,2})?$/.test(limpio)) return null;
