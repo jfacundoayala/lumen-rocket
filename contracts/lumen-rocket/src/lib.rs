@@ -7,6 +7,8 @@ mod eventos;
 mod juego;
 mod tipos;
 
+mod test;
+
 use soroban_sdk::{contract, contractimpl, panic_with_error, token, Address, Env, Vec};
 
 pub use tipos::*;
