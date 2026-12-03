@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Despliega Lumen Rocket en Testnet, carga la banca y escribe el ID en el frontend.
-# Uso: ./scripts/deploy.sh
-# Variables opcionales: CUENTA, TESORERIA, BANCA_XLM, VENTAJA_PCT
+# Uso ./scripts/deploy.sh
+# Variables opcionales CUENTA, TESORERIA, BANCA_XLM, VENTAJA_PCT
 # Las claves quedan en la config del CLI de Stellar, nunca en el repo.
 set -euo pipefail
 
