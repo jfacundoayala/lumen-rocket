@@ -538,3 +538,31 @@ fn salida_maxima_x50_respeta_el_tope_de_la_banca() {
     assert_eq!(j.rocket.try_cargar(&p, &(11 * XLM), &5_000, &false), Err(Ok(err(Error::BancaInsuficiente))));
     j.rocket.cargar(&p, &(10 * XLM), &5_000, &false);
 }
+
+// ---------- Eventos (formato que lee el frontend) ----------
+
+#[test]
+fn el_evento_vuelo_lleva_topicos_y_datos_como_mapa() {
+    use soroban_sdk::{testutils::Events as _, Map, Symbol, TryFromVal, Val};
+    let j = preparar();
+    let p = jugador(&j, 100);
+    j.rocket.cargar(&p, &XLM, &200, &false);
+    forzar_explosion(&j, &p, 300);
+    j.rocket.despegar(&p);
+    let eventos = j.env.events().all();
+    let (contrato, topicos, datos) = eventos.events().last().map(|e| {
+        let v = soroban_sdk::xdr::ContractEvent::clone(e);
+        let soroban_sdk::xdr::ContractEventBody::V0(cuerpo) = v.body;
+        (v.contract_id, cuerpo.topics, cuerpo.data)
+    }).unwrap();
+    assert!(contrato.is_some());
+    // Tópicos: ["vuelo", jugador] (el frontend filtra por el primero).
+    let t0 = Val::try_from_val(&j.env, &topicos[0]).unwrap();
+    assert_eq!(Symbol::try_from_val(&j.env, &t0).unwrap(), Symbol::new(&j.env, "vuelo"));
+    // Datos: un mapa con los nombres de los campos.
+    let d = Val::try_from_val(&j.env, &datos).unwrap();
+    let mapa: Map<Symbol, Val> = Map::try_from_val(&j.env, &d).unwrap();
+    for campo in ["gano", "evaporado", "salida_x100", "explosion_x100", "pago", "reembolso", "racha"] {
+        assert!(mapa.contains_key(Symbol::new(&j.env, campo)), "falta {}", campo);
+    }
+}
