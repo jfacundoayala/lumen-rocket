@@ -1,21 +1,22 @@
+import { Flame, Lock, Medal, Orbit, Rocket, Satellite, Shield, Sparkles, Target, TrendingUp, Zap, type LucideIcon } from "lucide-react";
 import type { Perfil, Resultado } from "./stellar";
 
 /**
  * Logros del jugador. La mayoría salen del récord guardado en el contrato;
  * los de "saltar alto" se recuerdan en este navegador.
  */
-export type Logro = { id: string; icono: string; nombre: string; detalle: string };
+export type Logro = { id: string; icono: LucideIcon; nombre: string; detalle: string };
 
 export const LOGROS: Logro[] = [
-  { id: "primer", icono: "🚀", nombre: "Primer despegue", detalle: "Completa tu primer vuelo." },
-  { id: "ganador", icono: "🎯", nombre: "Buen ojo", detalle: "Gana tu primer vuelo." },
-  { id: "racha3", icono: "🔥", nombre: "En racha", detalle: "Racha de 3 vuelos (x2 o más)." },
-  { id: "racha5", icono: "🌋", nombre: "Imparable", detalle: "Racha de 5 vuelos (x2 o más)." },
-  { id: "escudo", icono: "🛡️", nombre: "Escudo arriba", detalle: "Usa tu escudo diario." },
-  { id: "x10", icono: "🌠", nombre: "Hasta las estrellas", detalle: "Gana saltando en x10 o más." },
-  { id: "x50", icono: "🪐", nombre: "Órbita lejana", detalle: "Gana saltando en x50." },
-  { id: "veterano", icono: "🛰️", nombre: "Piloto veterano", detalle: "Completa 10 vuelos." },
-  { id: "ganancia", icono: "💰", nombre: "En verde", detalle: "Cobra más de lo que apostaste en total." },
+  { id: "primer", icono: Rocket, nombre: "Primer despegue", detalle: "Completa tu primer vuelo." },
+  { id: "ganador", icono: Target, nombre: "Buen ojo", detalle: "Gana tu primer vuelo." },
+  { id: "racha3", icono: Flame, nombre: "En racha", detalle: "Racha de 3 vuelos (x2 o más)." },
+  { id: "racha5", icono: Zap, nombre: "Imparable", detalle: "Racha de 5 vuelos (x2 o más)." },
+  { id: "escudo", icono: Shield, nombre: "Escudo arriba", detalle: "Usa tu escudo diario." },
+  { id: "x10", icono: Sparkles, nombre: "Hasta las estrellas", detalle: "Gana saltando en x10 o más." },
+  { id: "x50", icono: Orbit, nombre: "Órbita lejana", detalle: "Gana saltando en x50." },
+  { id: "veterano", icono: Satellite, nombre: "Piloto veterano", detalle: "Completa 10 vuelos." },
+  { id: "ganancia", icono: TrendingUp, nombre: "En verde", detalle: "Cobra más de lo que apostaste en total." },
 ];
 
 const clave = (dir: string) => `lr:logros:${dir}`;
@@ -54,14 +55,15 @@ export function PanelLogros({ obtenidos }: { obtenidos: Set<string> }) {
   return (
     <section className="tarjeta">
       <h2>
-        🏅 Logros <span className="suave">{obtenidos.size}/{LOGROS.length}</span>
+        <Medal size={15} /> Logros <span className="suave">{obtenidos.size}/{LOGROS.length}</span>
       </h2>
       <div className="logros">
         {LOGROS.map((l) => {
           const ok = obtenidos.has(l.id);
+          const Icono = ok ? l.icono : Lock;
           return (
             <div key={l.id} className={`logro ${ok ? "ok" : ""}`} title={`${l.nombre}: ${l.detalle}`}>
-              <span className="icono">{ok ? l.icono : "🔒"}</span>
+              <Icono size={20} strokeWidth={ok ? 2.2 : 1.6} />
               <span className="nombre">{l.nombre}</span>
             </div>
           );

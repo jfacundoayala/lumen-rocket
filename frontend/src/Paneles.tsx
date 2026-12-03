@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
+import { Copy, ExternalLink, Flame, Radio, Search, Share2, Trophy, UserRound } from "lucide-react";
 import {
   EXPLORADOR,
   SEG_POR_LEDGER,
@@ -47,55 +48,70 @@ export function BarraTtl({
 
 // ---------- Resultado del vuelo + verificación ----------
 
-export function ResultadoVuelo({ r, hashCarga, hashDespegue }: { r: Resultado; hashCarga?: string; hashDespegue?: string }) {
-  let texto;
+export function ResultadoVuelo({
+  r,
+  hashCarga,
+  hashDespegue,
+  children,
+}: {
+  r: Resultado;
+  hashCarga?: string;
+  hashDespegue?: string;
+  children?: ReactNode;
+}) {
+  let titulo: string;
+  let texto: ReactNode;
   if (r.evaporado) {
-    texto = <>💨 El combustible se evaporó antes de despegar. La apuesta quedó en la banca.</>;
+    titulo = "Combustible evaporado";
+    texto = "Pasaron los 15 minutos sin despegar y la apuesta quedó en la banca.";
   } else if (r.gano) {
+    titulo = `Ganaste ${xlm(r.pago)} XLM`;
     texto = (
       <>
-        🎉 ¡Ganaste <strong>{xlm(r.pago)} XLM</strong>! Saltaste en {mult(r.salida_x100)} y el cohete explotó en{" "}
-        {mult(r.explosion_x100)}.{r.racha > 0 && ` Racha: ${r.racha} 🔥`}
+        Saltaste en {mult(r.salida_x100)} y el cohete siguió hasta {mult(r.explosion_x100)}.
+        {r.racha > 0 && ` Racha actual: ${r.racha}.`}
       </>
     );
   } else {
-    texto = (
-      <>
-        💥 El cohete explotó en {mult(r.explosion_x100)}, antes de tu salida {mult(r.salida_x100)}.
-        {r.reembolso > 0n ? (
-          <>
-            {" "}
-            🛡️ Tu escudo te devolvió <strong>{xlm(r.reembolso)} XLM</strong>.
-          </>
-        ) : (
-          " ¡Otra vez será!"
-        )}
-      </>
-    );
+    titulo = `Explotó en ${mult(r.explosion_x100)}`;
+    texto =
+      r.reembolso > 0n ? (
+        <>
+          No llegó a tu salida de {mult(r.salida_x100)}. El escudo te devolvió <strong>{xlm(r.reembolso)} XLM</strong>.
+        </>
+      ) : (
+        <>No llegó a tu salida de {mult(r.salida_x100)}. Otra vez será.</>
+      );
   }
   return (
     <div className={`resultado ${r.gano ? "gano" : "perdio"}`}>
-      <div>{texto}</div>
-      {!r.evaporado && <Compartir r={r} />}
+      <div className="titulo">{titulo}</div>
+      <div className="detalle">{texto}</div>
+      <div className="acciones">
+        {children}
+        {!r.evaporado && <Compartir r={r} />}
+      </div>
       {!r.evaporado && (hashCarga || hashDespegue) && (
         <details className="verifica">
-          <summary>🔍 Verifica tu vuelo</summary>
+          <summary>
+            <Search size={14} /> Verifica tu vuelo
+          </summary>
           <p>
             El punto de explosión ({mult(r.explosion_x100)}) se sorteó y quedó guardado en el contrato en la transacción
-            de carga, <strong>antes</strong> de que despegaras. Al despegar solo se reveló.
+            de carga, <strong>antes</strong> de que despegaras. El despegue solo lo reveló.
           </p>
           <ul>
             {hashCarga && (
               <li>
                 <a href={`${EXPLORADOR}/tx/${hashCarga}`} target="_blank" rel="noreferrer">
-                  1. Carga de combustible ↗
+                  Carga de combustible <ExternalLink size={12} />
                 </a>
               </li>
             )}
             {hashDespegue && (
               <li>
                 <a href={`${EXPLORADOR}/tx/${hashDespegue}`} target="_blank" rel="noreferrer">
-                  2. Despegue ↗
+                  Despegue <ExternalLink size={12} />
                 </a>
               </li>
             )}
@@ -110,8 +126,8 @@ export function ResultadoVuelo({ r, hashCarga, hashDespegue }: { r: Resultado; h
 
 function textoCompartir(r: Resultado): string {
   if (r.gano)
-    return `🚀 Salté en ${mult(r.salida_x100)} en Lumen Rocket y gané ${xlm(r.pago)} XLM (Testnet). El cohete llegó hasta ${mult(r.explosion_x100)}. ¿Te animas?`;
-  return `💥 Mi cohete explotó en ${mult(r.explosion_x100)} en Lumen Rocket. ¿Llegas más alto que yo?`;
+    return `Salté en ${mult(r.salida_x100)} en Lumen Rocket y gané ${xlm(r.pago)} XLM (Testnet). El cohete llegó hasta ${mult(r.explosion_x100)}. ¿Te animas?`;
+  return `Mi cohete explotó en ${mult(r.explosion_x100)} en Lumen Rocket. ¿Llegas más alto?`;
 }
 
 function Compartir({ r }: { r: Resultado }) {
@@ -132,19 +148,19 @@ function Compartir({ r }: { r: Resultado }) {
     }
   }
   return (
-    <div className="compartir">
+    <>
       <a
         className="boton secundario chico"
         href={`https://x.com/intent/post?text=${encodeURIComponent(texto)}&url=${encodeURIComponent(url)}`}
         target="_blank"
         rel="noreferrer"
       >
-        Compartir en X
+        <Share2 size={14} /> Compartir en X
       </a>
       <button className="boton secundario chico" onClick={copiar}>
-        {copiado ? "¡Copiado!" : "Copiar / compartir"}
+        <Copy size={14} /> {copiado ? "Copiado" : "Copiar"}
       </button>
-    </div>
+    </>
   );
 }
 
@@ -154,10 +170,15 @@ export function PanelRacha({ conectado, racha, ledgerAhora }: { conectado: boole
   const vence = racha && racha.actual > 0 ? (racha.ultimo_ledger + VENTANA_RACHA - ledgerAhora) * SEG_POR_LEDGER : 0;
   return (
     <section className="tarjeta">
-      <h2>🔥 Tu racha</h2>
+      <h2>
+        <Flame size={15} /> Tu racha
+      </h2>
       {conectado ? (
         <>
-          <p className="numero">{racha?.actual ?? 0}</p>
+          <p className="numero">
+            {racha?.actual ?? 0}
+            <small>{racha?.actual === 1 ? "vuelo" : "vuelos"}</small>
+          </p>
           <p className="detalle">Vuelos ganados seguidos con salida x2 o más.</p>
           {racha && racha.actual > 0 && (
             <BarraTtl titulo="Se apaga si no juegas" restante={vence} total={VENTANA_RACHA * SEG_POR_LEDGER} />
@@ -175,28 +196,44 @@ export function PanelRacha({ conectado, racha, ledgerAhora }: { conectado: boole
 export function PanelRecord({ conectado, perfil }: { conectado: boolean; perfil?: Perfil }) {
   return (
     <section className="tarjeta">
-      <h2>🏅 Tu récord</h2>
+      <h2>
+        <UserRound size={15} /> Tu récord
+      </h2>
       {perfil && perfil.vuelos > 0 ? (
         <>
           <dl className="stats">
-            <dt>Mejor racha</dt>
-            <dd>{perfil.mejor_racha}</dd>
-            <dt>Vuelos</dt>
-            <dd>{perfil.vuelos}</dd>
-            <dt>Ganados</dt>
-            <dd>{perfil.ganados}</dd>
-            <dt>Evaporados</dt>
-            <dd>{perfil.evaporados}</dd>
-            <dt>Escudos usados</dt>
-            <dd>{perfil.escudos_usados}</dd>
-            <dt>Apostado</dt>
-            <dd>{xlm(perfil.apostado)} XLM</dd>
-            <dt>Cobrado</dt>
-            <dd>{xlm(perfil.cobrado)} XLM</dd>
+            <div>
+              <dt>Mejor racha</dt>
+              <dd>{perfil.mejor_racha}</dd>
+            </div>
+            <div>
+              <dt>Vuelos</dt>
+              <dd>{perfil.vuelos}</dd>
+            </div>
+            <div>
+              <dt>Ganados</dt>
+              <dd>{perfil.ganados}</dd>
+            </div>
+            <div>
+              <dt>Evaporados</dt>
+              <dd>{perfil.evaporados}</dd>
+            </div>
+            <div>
+              <dt>Escudos usados</dt>
+              <dd>{perfil.escudos_usados}</dd>
+            </div>
+            <div>
+              <dt>Apostado</dt>
+              <dd>{xlm(perfil.apostado)} XLM</dd>
+            </div>
+            <div>
+              <dt>Cobrado</dt>
+              <dd>{xlm(perfil.cobrado)} XLM</dd>
+            </div>
           </dl>
           <p className="detalle chico">
-            Almacenamiento persistente: vive {VIDA_PERFIL_DIAS} días desde tu última jugada. Si no vuelves, se archiva
-            (no se borra) y se restaura solo cuando juegas otra vez.
+            Persistente: vive {VIDA_PERFIL_DIAS} días desde tu última jugada. Si no vuelves se archiva, no se borra, y se
+            restaura al jugar otra vez.
           </p>
         </>
       ) : (
@@ -229,7 +266,9 @@ export function PanelRanking({
   const finPasada = pasada ? (pasada.termina_en + 7 * VENTANA_RACHA - ledgerAhora) * SEG_POR_LEDGER : 0;
   return (
     <section className="tarjeta">
-      <h2>🏆 Ranking de rachas</h2>
+      <h2>
+        <Trophy size={15} /> Ranking de rachas
+      </h2>
       <div className="pestanas" role="tablist">
         <button className={pestana === "semana" ? "activa" : ""} onClick={() => setPestana("semana")}>
           Esta semana
@@ -245,21 +284,22 @@ export function PanelRanking({
         <ol className="top">
           {lista.map((p, i) => (
             <li key={p.jugador} className={p.jugador === yo ? "yo" : ""}>
-              <span>
-                {["🥇", "🥈", "🥉"][i] ?? `${i + 1}.`} {corta(p.jugador)}
-                {p.jugador === yo && " (tú)"}
+              <span className="puesto">{i + 1}</span>
+              <span className="quien">
+                {corta(p.jugador)}
+                {p.jugador === yo && <span className="suave"> (tú)</span>}
               </span>
               <strong>{p.racha}</strong>
             </li>
           ))}
         </ol>
       ) : (
-        <p className="detalle">Nadie todavía. ¡Puedes ser el primero!</p>
+        <p className="detalle">Nadie todavía. Puedes ser el primero.</p>
       )}
       <p className="detalle chico">
-        {pestana === "semana" && semana && `Almacenamiento temporal. La semana termina en ${duracion(finSemana)}.`}
-        {pestana === "pasada" && pasada && `Almacenamiento temporal: se borra solo en ${duracion(finPasada)}.`}
-        {pestana === "historico" && "Almacenamiento de instancia: vive con el contrato."}
+        {pestana === "semana" && semana && `Temporal: la semana cierra en ${duracion(finSemana)}.`}
+        {pestana === "pasada" && pasada && `Temporal: se borra sola en ${duracion(finPasada)}.`}
+        {pestana === "historico" && "Instancia: vive con el contrato."}
       </p>
     </section>
   );
@@ -270,7 +310,9 @@ export function PanelRanking({
 export function PanelEnVivo({ vuelos, ultimos, yo }: { vuelos: VueloEnVivo[]; ultimos: number[]; yo?: string }) {
   return (
     <section className="tarjeta">
-      <h2>📡 En vivo</h2>
+      <h2>
+        <Radio size={15} /> En vivo <span className="vivo" />
+      </h2>
       {ultimos.length > 0 && (
         <div className="ultimos">
           {ultimos.map((u, i) => (
@@ -286,23 +328,26 @@ export function PanelEnVivo({ vuelos, ultimos, yo }: { vuelos: VueloEnVivo[]; ul
             <li key={v.id}>
               <a href={`${EXPLORADOR}/tx/${v.hash}`} target="_blank" rel="noreferrer">
                 {v.jugador === yo ? "Tú" : corta(v.jugador)}
-              </a>{" "}
-              {v.evaporado ? (
-                <span className="suave">dejó evaporar su combustible 💨</span>
-              ) : v.gano ? (
-                <span className="verde">
-                  saltó en {mult(v.salida_x100)} y ganó {xlm(v.pago)} XLM
-                </span>
-              ) : (
-                <span className="rojo">
-                  explotó en {mult(v.explosion_x100)} {v.reembolso > 0n && "🛡️"}
-                </span>
-              )}
+              </a>
+              <span className="resultado-vivo">
+                {v.evaporado ? (
+                  <span className="suave">evaporado</span>
+                ) : v.gano ? (
+                  <span className="verde">
+                    +{xlm(v.pago)} XLM en {mult(v.salida_x100)}
+                  </span>
+                ) : (
+                  <span className="rojo">
+                    explotó en {mult(v.explosion_x100)}
+                    {v.reembolso > 0n && " · escudo"}
+                  </span>
+                )}
+              </span>
             </li>
           ))}
         </ul>
       ) : (
-        <p className="detalle">Todavía no despegó ningún cohete hoy.</p>
+        <p className="detalle">Todavía no despegó ningún cohete.</p>
       )}
     </section>
   );
@@ -317,14 +362,22 @@ export function GuiaRapida() {
     <section className="guia">
       <ol>
         <li>
-          <strong>1. Conecta</strong> tu wallet en <em>Testnet</em> (Freighter, xBull, Lobstr…). ¿Sin fondos? Friendbot
-          te regala XLM de prueba.
+          <span className="paso">1</span>
+          <span>
+            <strong>Conecta</strong> tu wallet en Testnet. ¿Sin fondos? Friendbot te da XLM de prueba.
+          </span>
         </li>
         <li>
-          <strong>2. Carga combustible:</strong> elige tu apuesta y en qué multiplicador saltar.
+          <span className="paso">2</span>
+          <span>
+            <strong>Carga combustible:</strong> elige la apuesta y en qué multiplicador saltar.
+          </span>
         </li>
         <li>
-          <strong>3. Despega</strong> antes de 15 minutos. Si el cohete pasa tu multiplicador, ganas.
+          <span className="paso">3</span>
+          <span>
+            <strong>Despega</strong> antes de 15 minutos. Si el cohete pasa tu multiplicador, ganas.
+          </span>
         </li>
       </ol>
       <button
