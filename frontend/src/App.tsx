@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Cohete, type Vuelo } from "./Cohete";
 import { LOGROS, PanelLogros, logrosDe, registrarVuelo } from "./Logros";
+import { guardarSonido, sonidoGuardado } from "./sonido";
 import {
   BarraTtl,
   GuiaRapida,
@@ -53,6 +54,7 @@ export default function App() {
   const [fase, setFase] = useState<Fase>("libre");
   const [error, setError] = useState("");
   const [aviso, setAviso] = useState("");
+  const [sonido, setSonido] = useState(sonidoGuardado);
 
   // Estado global del contrato
   const [config, setConfig] = useState<Config>();
@@ -305,6 +307,17 @@ export default function App() {
           </div>
         </div>
         <div className="wallet">
+          <button
+            className="boton secundario icono-sonido"
+            onClick={() => {
+              guardarSonido(!sonido);
+              setSonido(!sonido);
+            }}
+            title={sonido ? "Apagar sonido" : "Activar sonido"}
+            aria-label={sonido ? "Apagar sonido" : "Activar sonido"}
+          >
+            {sonido ? "🔊" : "🔇"}
+          </button>
           {direccion ? (
             <>
               <span className="chip">
@@ -346,6 +359,7 @@ export default function App() {
             vuelo={vuelo}
             salida_x100={salidaVisible}
             cargado={!!lanzamiento && !evaporado}
+            sonido={sonido}
             alTerminar={alTerminarVuelo}
           />
 

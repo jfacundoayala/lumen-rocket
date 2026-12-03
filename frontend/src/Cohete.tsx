@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { mult } from "./stellar";
+import { crearMotor, sonarExplosion, sonarSalto } from "./sonido";
 
 export type Vuelo = { explosion_x100: number; salida_x100: number; gano: boolean };
 
@@ -9,16 +10,20 @@ type Props = {
   /// Salida elegida, para dibujar la línea aunque todavía no haya vuelo.
   salida_x100: number;
   cargado: boolean;
+  /// Sonido opcional (apagado por defecto).
+  sonido: boolean;
   alTerminar: () => void;
 };
 
 /// El cohete sube con el multiplicador (crece exponencial) hasta el punto de explosión.
 /// Si ganaste, ves cuándo saltaste y cuánto más aguantó.
-export function Cohete({ vuelo, salida_x100, cargado, alTerminar }: Props) {
+export function Cohete({ vuelo, salida_x100, cargado, sonido, alTerminar }: Props) {
   const [m, setM] = useState(1);
   const [fase, setFase] = useState<"quieto" | "subiendo" | "boom">("quieto");
   const terminar = useRef(alTerminar);
   terminar.current = alTerminar;
+  const conSonido = useRef(sonido);
+  conSonido.current = sonido;
 
   useEffect(() => {
     if (!vuelo) {
@@ -29,6 +34,7 @@ export function Cohete({ vuelo, salida_x100, cargado, alTerminar }: Props) {
     const E = vuelo.explosion_x100 / 100;
     if (E < 1) {
       // Explota en la plataforma.
+      if (conSonido.current) sonarExplosion();
       setM(E);
       setFase("boom");
       const t = setTimeout(() => terminar.current(), 1400);
@@ -37,22 +43,33 @@ export function Cohete({ vuelo, salida_x100, cargado, alTerminar }: Props) {
     // Velocidad: x2 en ~1,2 s; los vuelos larguísimos se comprimen a ~6 s.
     const k = Math.max(0.6, Math.log(E) / 6);
     const inicio = performance.now();
+    const salidaVuelo = vuelo.salida_x100 / 100;
+    const motor = conSonido.current ? crearMotor() : null;
+    let saltoSonado = false;
     let raf = 0;
     let fin: ReturnType<typeof setTimeout> | undefined;
     setFase("subiendo");
     const paso = (ahora: number) => {
       const valor = Math.exp((k * (ahora - inicio)) / 1000);
       if (valor >= E) {
+        motor?.parar();
+        if (conSonido.current) sonarExplosion();
         setM(E);
         setFase("boom");
         fin = setTimeout(() => terminar.current(), 1400);
         return;
+      }
+      motor?.tono(valor);
+      if (vuelo.gano && !saltoSonado && valor >= salidaVuelo) {
+        saltoSonado = true;
+        if (conSonido.current) sonarSalto();
       }
       setM(valor);
       raf = requestAnimationFrame(paso);
     };
     raf = requestAnimationFrame(paso);
     return () => {
+      motor?.parar();
       cancelAnimationFrame(raf);
       if (fin) clearTimeout(fin);
     };
