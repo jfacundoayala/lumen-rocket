@@ -131,3 +131,39 @@ a { color: #9fb0ff; }
 @media (prefers-reduced-motion: reduce) {
   .llama, .boom, .cielo.boom { animation: none; }
 }
+
+/* ---------- Formulario: salida libre y escudo ---------- */
+.fila { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.con-prefijo { display: flex; align-items: center; background: #0a0e2a; border: 1px solid var(--borde); border-radius: 10px; }
+.con-prefijo span { padding-left: 12px; font-size: 18px; color: var(--suave); }
+.con-prefijo input { border: 0; background: transparent; width: 100%; }
+.salidas { grid-template-columns: repeat(6, 1fr); }
+@media (max-width: 520px) { .salidas { grid-template-columns: repeat(3, 1fr); } }
+.escudo { display: flex; gap: 10px; align-items: flex-start; background: #0d1a3a; border: 1px solid #2c4c95; border-radius: 12px; padding: 10px 12px; font-size: 14px; color: var(--suave); cursor: pointer; }
+.escudo strong { color: var(--texto); }
+.escudo input { margin-top: 3px; width: 18px; height: 18px; accent-color: var(--acento); }
+.escudo.gastado { opacity: .6; cursor: not-allowed; }
+
+/* ---------- Verificación ---------- */
+.verifica { margin-top: 8px; font-size: 13px; }
+.verifica summary { cursor: pointer; color: #9fb0ff; }
+.verifica p { margin: 6px 0; color: var(--suave); }
+.verifica ul { margin: 0; padding-left: 18px; }
+
+/* ---------- Ranking con pestañas ---------- */
+.pestanas { display: flex; gap: 4px; margin-bottom: 8px; }
+.pestanas button { flex: 1; background: #0a0e2a; border: 1px solid var(--borde); color: var(--suave); border-radius: 8px; padding: 6px 4px; font-size: 12px; cursor: pointer; }
+.pestanas button.activa { background: #1b2370; color: var(--texto); border-color: var(--acento); }
+
+/* ---------- En vivo ---------- */
+.en-vivo { list-style: none; margin: 10px 0 0; padding: 0; font-size: 13px; display: flex; flex-direction: column; gap: 5px; }
+.en-vivo a { color: var(--texto); font-weight: 600; text-decoration: none; }
+.verde { color: var(--verde); }
+.rojo { color: #ff9aa6; }
+.suave { color: var(--suave); }
+
+/* ---------- Guía rápida ---------- */
+.guia { display: flex; gap: 12px; align-items: center; justify-content: space-between; flex-wrap: wrap; background: #10234a; border: 1px solid #2c4c95; border-radius: 14px; padding: 10px 14px; margin-bottom: 14px; }
+.guia ol { display: flex; gap: 18px; margin: 0; padding: 0; list-style: none; flex-wrap: wrap; font-size: 14px; color: var(--suave); flex: 1; }
+.guia li { flex: 1; min-width: 180px; }
+.guia strong { color: var(--texto); }
