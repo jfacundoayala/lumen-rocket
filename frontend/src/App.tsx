@@ -21,6 +21,7 @@ import { guardarSonido, sonidoGuardado } from "./sonido";
 import {
   BarraTtl,
   GuiaRapida,
+  PanelCasa,
   PanelEnVivo,
   PanelRacha,
   PanelRanking,
@@ -35,6 +36,7 @@ import {
   STROOPS,
   accion,
   conectar,
+  chance,
   corta,
   desconectar,
   duracion,
@@ -79,6 +81,7 @@ export default function App() {
   // Estado global del contrato
   const [config, setConfig] = useState<Config>();
   const [banca, setBanca] = useState<bigint>();
+  const [ganancia, setGanancia] = useState<bigint>();
   const [top, setTop] = useState<Puesto[]>([]);
   const [semana, setSemana] = useState<Semana>();
   const [pasada, setPasada] = useState<Semana>();
@@ -118,6 +121,9 @@ export default function App() {
   const logrosPrevios = useRef<Set<string> | null>(null);
   const obtenidos = useMemo(() => logrosDe(direccion, perfil), [direccion, perfil, versionLogros]);
 
+  // Mientras no llega la config se asume la ventaja con la que se desplegó.
+  const ventaja = config?.reglas.ventaja_pct ?? 5;
+
   const ledgerAhora = ledger.seq + Math.floor((ahora - ledger.en) / 1000 / SEG_POR_LEDGER);
 
   // ---------- Carga de datos ----------
@@ -125,9 +131,10 @@ export default function App() {
   const refrescarGlobal = useCallback(async () => {
     if (!CONTRACT_ID) return;
     try {
-      const [c, b, t, s0, s1, u, seq] = await Promise.all([
+      const [c, b, g, t, s0, s1, u, seq] = await Promise.all([
         lectura.config(),
         lectura.banca(),
+        lectura.gananciaTotal(),
         lectura.top10(),
         lectura.topSemana(0),
         lectura.topSemana(1),
@@ -136,6 +143,7 @@ export default function App() {
       ]);
       setConfig(c);
       setBanca(b);
+      setGanancia(g);
       setTop(t);
       setSemana(s0);
       setPasada(s1);
@@ -232,13 +240,13 @@ export default function App() {
   const maximo = useMemo(() => {
     if (!config || banca === undefined || !salidaValida) return undefined;
     const porBanca = (((banca * TOPE_BANCA_PCT) / 100n) * 100n) / BigInt(salida!);
-    return porBanca < config.apuesta_max ? porBanca : config.apuesta_max;
+    return porBanca < config.reglas.apuesta_max ? porBanca : config.reglas.apuesta_max;
   }, [config, banca, salida, salidaValida]);
 
   const problema = (() => {
     if (!salidaValida) return "El multiplicador tiene que estar entre x1.10 y x50.";
     if (apuesta === null) return "Escribe una apuesta válida.";
-    if (config && apuesta < config.apuesta_min) return `La apuesta mínima es ${xlm(config.apuesta_min, 0)} XLM.`;
+    if (config && apuesta < config.reglas.apuesta_min) return `La apuesta mínima es ${xlm(config.reglas.apuesta_min, 0)} XLM.`;
     if (maximo !== undefined && apuesta > maximo) return `Con ${mult(salida!)} la apuesta máxima ahora es ${xlm(maximo)} XLM.`;
     if (saldo !== null && apuesta > saldo) return "No te alcanza el saldo.";
     return "";
@@ -279,7 +287,7 @@ export default function App() {
       setHashCarga(hash);
       localStorage.setItem(`lr:carga:${direccion}`, hash);
       setAviso(
-        `Combustible cargado${usarEscudo ? " con escudo" : ""}. El punto de explosión ya está sorteado: tienes 15 minutos para despegar.`,
+        `Combustible cargado${usarEscudo ? " con escudo" : ""}. El punto de explosión ya quedó sorteado y tienes 15 minutos para despegar.`,
       );
       await Promise.all([refrescarJugador(direccion), refrescarGlobal()]);
     } catch (e) {
@@ -320,7 +328,7 @@ export default function App() {
     setResultado(null);
     setPracticaTexto("");
     const r = 1 + Math.floor(Math.random() * 1_000_000);
-    const explosion = Math.min(EXPLOSION_MAX, Math.floor(97_000_000 / r));
+    const explosion = Math.min(EXPLOSION_MAX, Math.floor(((100 - ventaja) * 1_000_000) / r));
     practica.current = true;
     setVuelo({ explosion_x100: explosion, salida_x100: salida!, gano: explosion >= salida! });
     setFase("volando");
@@ -332,8 +340,8 @@ export default function App() {
       const v = vuelo!;
       setPracticaTexto(
         v.gano
-          ? `Práctica: habrías ganado saltando en ${mult(v.salida_x100)}. El cohete llegó hasta ${mult(v.explosion_x100)}.`
-          : `Práctica: el cohete explotó en ${mult(v.explosion_x100)}, antes de tu salida en ${mult(v.salida_x100)}.`,
+          ? `En práctica habrías ganado saltando en ${mult(v.salida_x100)}. El cohete llegó hasta ${mult(v.explosion_x100)}.`
+          : `En práctica el cohete explotó en ${mult(v.explosion_x100)}, antes de tu salida en ${mult(v.salida_x100)}.`,
       );
       setFase("libre");
       return;
@@ -477,7 +485,7 @@ export default function App() {
                     <RotateCcw size={16} />
                     {fase === "cargando"
                       ? "Firmando…"
-                      : `Repetir: ${xlm(apuesta)} XLM a ${mult(salida!)}${usarEscudo ? " con escudo" : ""}`}
+                      : `Repetir ${xlm(apuesta)} XLM a ${mult(salida!)}${usarEscudo ? " con escudo" : ""}`}
                   </button>
                 )}
               </ResultadoVuelo>
@@ -486,7 +494,7 @@ export default function App() {
               <div className="aviso logro-nuevo">
                 <Medal size={16} />
                 <span>
-                  <strong>Logro nuevo:</strong>{" "}
+                  <strong>Logro nuevo</strong>{" "}
                   {nuevosLogros
                     .map((id) => LOGROS.find((l) => l.id === id)?.nombre)
                     .filter(Boolean)
@@ -549,7 +557,7 @@ export default function App() {
                       disabled={ocupado}
                     >
                       <strong>{s / 100}x</strong>
-                      <small>{(9700 / s).toFixed(1)}%</small>
+                      <small>{chance(s, ventaja).toFixed(1)}%</small>
                     </button>
                   ))}
                 </div>
@@ -563,7 +571,7 @@ export default function App() {
                   </div>
                   <div>
                     <span>Chance</span>
-                    <strong>{salidaValida ? `${(9700 / salida!).toFixed(1)}%` : "—"}</strong>
+                    <strong>{salidaValida ? `${chance(salida!, ventaja).toFixed(1)}%` : "—"}</strong>
                   </div>
                   <div>
                     <span>Máximo</span>
@@ -652,6 +660,7 @@ export default function App() {
           <PanelEnVivo vuelos={enVivo} ultimos={ultimos} yo={direccion} />
           <PanelRanking semana={semana} pasada={pasada} historico={top} yo={direccion} ledgerAhora={ledgerAhora} />
           <PanelRecord conectado={!!direccion} perfil={perfil} />
+          <PanelCasa config={config} banca={banca} ganancia={ganancia} />
           {direccion && <PanelLogros obtenidos={obtenidos} />}
         </aside>
       </main>
@@ -684,27 +693,27 @@ export default function App() {
           </h2>
           <ul>
             <li>
-              <strong>Combustible</strong>, temporal: vale 15 minutos y luego la red lo borra.
+              <strong>Combustible</strong>, temporal. Vale 15 minutos y después la red lo borra.
             </li>
             <li>
-              <strong>Escudo</strong>, temporal: su uso queda registrado 24 h; al vencer el registro, vuelve.
+              <strong>Escudo</strong>, temporal. Su uso queda registrado 24 h y cuando el registro vence, vuelve.
             </li>
             <li>
-              <strong>Racha</strong>, temporal: se apaga tras 24 h sin jugar y cada vuelo la renueva.
+              <strong>Racha</strong>, temporal. Se apaga tras 24 h sin jugar y cada vuelo la renueva.
             </li>
             <li>
-              <strong>Ranking semanal</strong>, temporal: sigue visible una semana más y desaparece.
+              <strong>Ranking semanal</strong>, temporal. Sigue visible una semana más y desaparece.
             </li>
             <li>
-              <strong>Récord</strong>, persistente: se extiende 30 días por jugada; si se archiva, vuelve al regresar.
+              <strong>Récord</strong>, persistente. Se extiende 30 días por jugada y si se archiva, vuelve al regresar.
             </li>
             <li>
-              <strong>Top histórico y configuración</strong>, instancia: comparten vida con el contrato.
+              <strong>Top histórico y configuración</strong>, instancia. Comparten vida con el contrato.
             </li>
           </ul>
         </div>
         <p className="detalle chico pie">
-          Juego de demostración en Testnet: el XLM no tiene valor real. Retorno al jugador del 97 %.{" "}
+          Juego de demostración en Testnet, el XLM no tiene valor real. Retorno al jugador del {100 - ventaja} %.{" "}
           {CONTRACT_ID && (
             <a href={`${EXPLORADOR}/contract/${CONTRACT_ID}`} target="_blank" rel="noreferrer">
               Ver el contrato en stellar.expert

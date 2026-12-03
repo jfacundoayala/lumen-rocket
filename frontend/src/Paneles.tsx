@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react";
-import { Copy, Database, ExternalLink, Flame, Radio, Search, Share2, Trophy, UserRound } from "lucide-react";
+import { Copy, Database, ExternalLink, Flame, Landmark, Radio, Search, Share2, Trophy, UserRound } from "lucide-react";
 import {
   EXPLORADOR,
   SEG_POR_LEDGER,
@@ -7,6 +7,7 @@ import {
   duracion,
   mult,
   xlm,
+  type Config,
   type DatoTtl,
   type Perfil,
   type Puesto,
@@ -70,7 +71,7 @@ export function ResultadoVuelo({
     texto = (
       <>
         Saltaste en {mult(r.salida_x100)} y el cohete siguió hasta {mult(r.explosion_x100)}.
-        {r.racha > 0 && ` Racha actual: ${r.racha}.`}
+        {r.racha > 0 && ` Racha actual de ${r.racha}.`}
       </>
     );
   } else {
@@ -233,7 +234,7 @@ export function PanelRecord({ conectado, perfil }: { conectado: boolean; perfil?
             </div>
           </dl>
           <p className="detalle chico">
-            Persistente: vive {VIDA_PERFIL_DIAS} días desde tu última jugada. Si no vuelves se archiva, no se borra, y se
+            Persistente. Vive {VIDA_PERFIL_DIAS} días desde tu última jugada. Si no vuelves se archiva, no se borra, y se
             restaura al jugar otra vez.
           </p>
         </>
@@ -298,9 +299,9 @@ export function PanelRanking({
         <p className="detalle">Nadie todavía. Puedes ser el primero.</p>
       )}
       <p className="detalle chico">
-        {pestana === "semana" && semana && `Temporal: la semana cierra en ${duracion(finSemana)}.`}
-        {pestana === "pasada" && pasada && `Temporal: se borra sola en ${duracion(finPasada)}.`}
-        {pestana === "historico" && "Instancia: vive con el contrato."}
+        {pestana === "semana" && semana && `Temporal. La semana cierra en ${duracion(finSemana)}.`}
+        {pestana === "pasada" && pasada && `Temporal. Se borra sola en ${duracion(finPasada)}.`}
+        {pestana === "historico" && "Instancia. Vive con el contrato."}
       </p>
     </section>
   );
@@ -371,7 +372,7 @@ export function GuiaRapida() {
         <li>
           <span className="paso">2</span>
           <span>
-            <strong>Carga combustible:</strong> elige la apuesta y en qué multiplicador saltar.
+            <strong>Carga combustible</strong>, elige la apuesta y en qué multiplicador saltar.
           </span>
         </li>
         <li>
@@ -398,8 +399,8 @@ export function GuiaRapida() {
 
 const DIA = 17_280;
 const DATOS: { id: DatoTtl; nombre: string; tipo: "Temporal" | "Persistente" | "Instancia"; vidaMax: number; vacio: string }[] = [
-  { id: "lanzamiento", nombre: "Combustible", tipo: "Temporal", vidaMax: 900, vacio: "Sin carga: no ocupa la red." },
-  { id: "escudo", nombre: "Uso del escudo", tipo: "Temporal", vidaMax: DIA + 720, vacio: "Sin registro: escudo disponible." },
+  { id: "lanzamiento", nombre: "Combustible", tipo: "Temporal", vidaMax: 900, vacio: "Sin carga, no ocupa la red." },
+  { id: "escudo", nombre: "Uso del escudo", tipo: "Temporal", vidaMax: DIA + 720, vacio: "Sin registro, escudo disponible." },
   { id: "racha", nombre: "Racha", tipo: "Temporal", vidaMax: DIA + 720, vacio: "Sin racha activa." },
   { id: "semana", nombre: "Ranking semanal", tipo: "Temporal", vidaMax: 14 * DIA + 720, vacio: "Nadie jugó esta semana." },
   { id: "perfil", nombre: "Tu récord", tipo: "Persistente", vidaMax: 30 * DIA, vacio: "Todavía no has volado." },
@@ -423,7 +424,7 @@ export function PanelTtlRed({
       </h2>
       <p className="detalle">
         Cuánto le queda a cada dato antes de que la red lo borre (temporal) o lo archive (persistente). Se lee con{" "}
-        <code>getLedgerEntries</code>; el contrato igual verifica sus propios vencimientos.
+        <code>getLedgerEntries</code> y el contrato igual verifica sus propios vencimientos.
       </p>
       <div className="celdas-ttl">
         {visibles.map((d) => {
@@ -446,6 +447,55 @@ export function PanelTtlRed({
         })}
       </div>
       {!conectado && <p className="detalle chico">Conecta tu wallet para ver también tus datos.</p>}
+    </section>
+  );
+}
+
+// ---------- Reglas de la casa ----------
+
+export function PanelCasa({ config, banca, ganancia }: { config?: Config; banca?: bigint; ganancia?: bigint }) {
+  if (!config) return null;
+  const { reserva, ventaja_pct } = config.reglas;
+  const cobertura = banca !== undefined && reserva > 0n ? Number((banca * 1000n) / reserva) / 10 : 100;
+  return (
+    <section className="tarjeta">
+      <h2>
+        <Landmark size={15} /> Reglas de la casa
+      </h2>
+      <dl className="stats">
+        <div>
+          <dt>Ventaja</dt>
+          <dd>{ventaja_pct} %</dd>
+        </div>
+        <div>
+          <dt>Retorno</dt>
+          <dd>{100 - ventaja_pct} %</dd>
+        </div>
+        <div>
+          <dt>Banca</dt>
+          <dd>{banca !== undefined ? `${xlm(banca, 0)} XLM` : "—"}</dd>
+        </div>
+        <div>
+          <dt>Ganancia</dt>
+          <dd>{ganancia !== undefined ? `${xlm(ganancia, 0)} XLM` : "—"}</dd>
+        </div>
+      </dl>
+      <div className="ttl">
+        <div className="ttl-titulo">
+          <span>Reserva para premios</span>
+          <strong>{Math.min(cobertura, 999).toFixed(0)} %</strong>
+        </div>
+        <div className="ttl-barra">
+          <div className={`ttl-relleno ${cobertura >= 100 ? "verde" : "amarillo"}`} style={{ width: `${Math.min(100, cobertura)}%` }} />
+        </div>
+      </div>
+      <p className="detalle chico">
+        Lo que se pierde rellena primero la banca hasta {xlm(reserva, 0)} XLM y el resto va a la{" "}
+        <a href={`${EXPLORADOR}/account/${config.tesoreria}`} target="_blank" rel="noreferrer">
+          tesorería de Lumen
+        </a>
+        . Todo queda escrito en el contrato.
+      </p>
     </section>
   );
 }

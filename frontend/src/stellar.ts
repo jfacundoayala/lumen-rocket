@@ -64,7 +64,11 @@ export type VueloEnVivo = {
   ledger: number;
   hash: string;
 };
-export type Config = { admin: string; token: string; apuesta_min: bigint; apuesta_max: bigint };
+export type Reglas = { apuesta_min: bigint; apuesta_max: bigint; reserva: bigint; ventaja_pct: number };
+export type Config = { admin: string; token: string; tesoreria: string; reglas: Reglas };
+
+/** Chance de que el cohete llegue a la salida, en %. */
+export const chance = (salida_x100: number, ventaja_pct: number) => (100 - ventaja_pct) * 100 / salida_x100;
 
 // ---------- Wallet ----------
 
@@ -116,12 +120,13 @@ export const arg = {
 const ERRORES: Record<number, string> = {
   1: "La salida tiene que estar entre x1.10 y x50.",
   2: "La apuesta está fuera del mínimo o del máximo.",
-  3: "Ya tienes combustible cargado: despega primero.",
+  3: "Ya tienes combustible cargado. Despega primero.",
   4: "No tienes ningún lanzamiento cargado.",
   5: "La banca no puede cubrir ese premio. Baja la apuesta o la salida.",
   6: "Monto inválido.",
-  7: "Límites inválidos.",
+  7: "Reglas inválidas.",
   8: "Tu escudo diario ya se usó. Vuelve a estar disponible 24 h después de activarlo.",
+  9: "Ventaja de la casa fuera de rango.",
 };
 
 export function mensajeDeError(e: unknown): string {
@@ -139,7 +144,7 @@ export function mensajeDeError(e: unknown): string {
   if (/balance|underfunded|insufficient/i.test(texto)) return "No te alcanza el saldo de XLM.";
   if (/not found|404/i.test(texto) && /account/i.test(texto))
     return "Tu cuenta no existe en Testnet. Fóndeala con Friendbot primero.";
-  return "Algo salió mal: " + texto.slice(0, 160);
+  return "Algo salió mal. " + texto.slice(0, 160);
 }
 
 // ---------- Lecturas (simulación, sin firmar) ----------
@@ -165,6 +170,7 @@ export const lectura = {
   saldoXlm: (quien: string) => leer<bigint>(XLM_ID, "balance", arg.direccion(quien)),
   config: () => leer<Config>(CONTRACT_ID, "config"),
   banca: () => leer<bigint>(CONTRACT_ID, "banca"),
+  gananciaTotal: () => leer<bigint>(CONTRACT_ID, "ganancia_total"),
   escudo: (quien: string) => leer<number>(CONTRACT_ID, "escudo", arg.direccion(quien)),
   topSemana: (atras: number) => leer<Semana>(CONTRACT_ID, "top_semana", arg.u32(atras)),
   lanzamiento: async (quien: string) =>
