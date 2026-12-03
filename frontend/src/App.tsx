@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Cohete, type Vuelo } from "./Cohete";
+import { LOGROS, PanelLogros, logrosDe, registrarVuelo } from "./Logros";
 import {
   BarraTtl,
   GuiaRapida,
@@ -85,6 +86,12 @@ export default function App() {
   // El resultado se guarda aquí mientras corre la animación.
   const pendiente = useRef<Resultado | null>(null);
 
+  // Logros: se recalculan con el récord; los nuevos se anuncian tras cada vuelo.
+  const [versionLogros, setVersionLogros] = useState(0);
+  const [nuevosLogros, setNuevosLogros] = useState<string[]>([]);
+  const logrosPrevios = useRef<Set<string> | null>(null);
+  const obtenidos = useMemo(() => logrosDe(direccion, perfil), [direccion, perfil, versionLogros]);
+
   const ledgerAhora = ledger.seq + Math.floor((ahora - ledger.en) / 1000 / SEG_POR_LEDGER);
 
   // ---------- Carga de datos ----------
@@ -160,6 +167,21 @@ export default function App() {
   }, [direccion, refrescarJugador]);
 
   useEffect(() => {
+    logrosPrevios.current = null;
+    setNuevosLogros([]);
+  }, [direccion]);
+
+  useEffect(() => {
+    if (!perfil) return;
+    const previos = logrosPrevios.current;
+    if (previos) {
+      const nuevos = [...obtenidos].filter((id) => !previos.has(id));
+      if (nuevos.length) setNuevosLogros(nuevos);
+    }
+    logrosPrevios.current = obtenidos;
+  }, [obtenidos, perfil]);
+
+  useEffect(() => {
     const id = setInterval(() => setAhora(Date.now()), 1000);
     return () => clearInterval(id);
   }, []);
@@ -211,6 +233,7 @@ export default function App() {
     setResultado(null);
     setVuelo(null);
     setHashDespegue(undefined);
+    setNuevosLogros([]);
     setFase("cargando");
     try {
       const { hash } = await accion.cargar(direccion, apuesta, salida!, usarEscudo);
@@ -253,6 +276,10 @@ export default function App() {
 
   async function alTerminarVuelo() {
     setResultado(pendiente.current);
+    if (direccion && pendiente.current) {
+      registrarVuelo(direccion, pendiente.current);
+      setVersionLogros((v) => v + 1);
+    }
     setFase("libre");
     await Promise.all([refrescarJugador(direccion), refrescarGlobal(), refrescarEnVivo()]);
   }
@@ -323,6 +350,16 @@ export default function App() {
           />
 
           {resultado && <ResultadoVuelo r={resultado} hashCarga={hashCarga} hashDespegue={hashDespegue} />}
+          {nuevosLogros.length > 0 && (
+            <div className="aviso logro-nuevo">
+              🏅 ¡Logro nuevo!{" "}
+              {nuevosLogros
+                .map((id) => LOGROS.find((l) => l.id === id))
+                .filter(Boolean)
+                .map((l) => `${l!.icono} ${l!.nombre}`)
+                .join(" · ")}
+            </div>
+          )}
           {resultado && !lanzamiento && direccion && apuesta !== null && salidaValida && (
             <button
               className="boton repetir"
@@ -445,6 +482,7 @@ export default function App() {
           <PanelEnVivo vuelos={enVivo} ultimos={ultimos} yo={direccion} />
           <PanelRanking semana={semana} pasada={pasada} historico={top} yo={direccion} ledgerAhora={ledgerAhora} />
           <PanelRecord conectado={!!direccion} perfil={perfil} />
+          {direccion && <PanelLogros obtenidos={obtenidos} />}
         </aside>
       </main>
 
