@@ -22,8 +22,8 @@ Lo que separa a Lumen Rocket de cualquier crash de casino es dónde vive la verd
 
 | | |
 |---|---|
-| Contrato en Testnet | `CA2WHZNQJGXOPJRNQTJ42QHCDHMC2Z43DGEDSHVNVC6FNPW6X5PADKKL` |
-| Explorador | [Ver en stellar.expert](https://stellar.expert/explorer/testnet/contract/CA2WHZNQJGXOPJRNQTJ42QHCDHMC2Z43DGEDSHVNVC6FNPW6X5PADKKL) |
+| Contrato en Testnet | `CC7A6AV6RP3NB7AGAN2T4M65AAOSELV5O7T7VZ6MSYOMYTCAJDNGJPJL` |
+| Explorador | [Ver en stellar.expert](https://stellar.expert/explorer/testnet/contract/CC7A6AV6RP3NB7AGAN2T4M65AAOSELV5O7T7VZ6MSYOMYTCAJDNGJPJL) |
 | Red | Stellar Testnet, con XLM de prueba sin valor real |
 
 ## Tres pasos hasta las estrellas
