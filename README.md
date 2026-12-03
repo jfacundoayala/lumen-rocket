@@ -71,7 +71,7 @@ En Soroban cada entrada vive una cantidad de ledgers. El almacenamiento **tempor
 
 **El TTL limpia, el contrato decide.** Cualquier cuenta puede extender el TTL de cualquier entrada, así que el vencimiento no puede depender solo de él. El lanzamiento guarda `vence_en`, la racha y el escudo guardan su último ledger, y el ranking se identifica por número de semana: el contrato compara esos valores con el ledger actual. Hay tests que extienden el TTL a mano y comprueban que el contrato igual da por vencido el lanzamiento, la racha y el escudo.
 
-La interfaz muestra ese tiempo con barras: combustible, racha, recarga del escudo y cierre de la semana.
+La interfaz muestra ese tiempo con barras: combustible, racha, recarga del escudo y cierre de la semana. Además, el panel **TTL en la red** consulta `getLedgerEntries` y muestra el `liveUntilLedgerSeq` real de cada entrada (contrato, récord, racha, escudo, combustible y ranking), o indica que ya no existe porque la red la borró.
 
 ## Seguridad
 
