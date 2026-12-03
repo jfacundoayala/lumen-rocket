@@ -7,8 +7,8 @@ Minijuego tipo *crash* con toda la lógica en un contrato inteligente de **Stell
 | | |
 |---|---|
 | 🎮 **Jugar** | _(enlace de Vercel — se completa al publicar)_ |
-| 📜 **Contrato en Testnet** | `_(ID del contrato — se completa al desplegar)_` |
-| 🔎 **Explorador** | _(enlace a stellar.expert — se completa al desplegar)_ |
+| 📜 **Contrato en Testnet** | `CDMMR4YDBIRJ2JXZ7SQKEWAELFEIV63P3XUI5ESDAB4MO7MNHCOR7ZQD` |
+| 🔎 **Explorador** | [Ver el contrato en stellar.expert](https://stellar.expert/explorer/testnet/contract/CDMMR4YDBIRJ2JXZ7SQKEWAELFEIV63P3XUI5ESDAB4MO7MNHCOR7ZQD) |
 
 > Juego de demostración: se usa XLM de **Testnet**, que no tiene valor real.
 
@@ -29,6 +29,7 @@ Minijuego tipo *crash* con toda la lógica en un contrato inteligente de **Stell
 - 🔥 **Racha:** vuelos ganados seguidos con salida **x2 o más**. Si pasan 24 h sin jugar, se apaga.
 - 🏆 **Rankings:** Top 10 de rachas de **esta semana**, de la **semana pasada** y el **histórico**.
 - 📡 **En vivo:** los vuelos de todos los jugadores, leídos de los eventos del contrato.
+- 🏅 **Logros**, 🔁 **repetir vuelo**, 📣 **compartir resultado** y 🔇 sonido opcional (apagado por defecto).
 - 🔍 **Verifica tu vuelo:** enlaces a la transacción donde se fijó la explosión (antes de despegar) y a la del despegue.
 
 ### Probabilidades (públicas y justas)
@@ -106,7 +107,7 @@ El frontend muestra en vivo, con barras de tiempo, cuánto le queda a tu combust
 | `almacen.rs` | Almacenamiento y **todas las constantes de TTL** |
 | `tipos.rs` | Tipos, claves y errores |
 | `eventos.rs` | Eventos `cargado` y `vuelo` |
-| `test.rs` | 33 tests |
+| `test.rs` | 34 tests: reglas, probabilidades, TTL, escudo, ranking semanal, permisos y formato de eventos |
 
 **Funciones principales**
 
