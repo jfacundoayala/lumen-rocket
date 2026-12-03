@@ -15,10 +15,12 @@ use crate::almacen::{
     VENTANA_ESCUDO, VENTANA_LANZAMIENTO, VENTANA_RACHA,
 };
 use crate::juego;
-use crate::tipos::{ClaveJugador, ClaveSemana, Error, Lanzamiento};
+use crate::tipos::{ClaveJugador, ClaveSemana, Error, Lanzamiento, Reglas};
 use crate::{LumenRocket, LumenRocketClient};
 
 const XLM: i128 = 10_000_000; // 1 XLM = 10^7 stroops
+const VENTAJA: u32 = 5;
+const BANCA_INICIAL: i128 = 10_000 * XLM;
 
 fn err(e: Error) -> soroban_sdk::Error {
     soroban_sdk::Error::from_contract_error(e as u32)
@@ -29,6 +31,16 @@ struct Juego<'a> {
     rocket: LumenRocketClient<'a>,
     token: TokenClient<'a>,
     admin: Address,
+    tesoreria: Address,
+}
+
+fn reglas_base() -> Reglas {
+    Reglas {
+        apuesta_min: XLM,
+        apuesta_max: 50 * XLM,
+        reserva: BANCA_INICIAL,
+        ventaja_pct: VENTAJA,
+    }
 }
 
 fn preparar() -> Juego<'static> {
@@ -41,22 +53,29 @@ fn preparar() -> Juego<'static> {
         li.max_entry_ttl = 3_110_400;
     });
     let admin = Address::generate(&env);
+    let tesoreria = Address::generate(&env);
     let sac = env.register_stellar_asset_contract_v2(admin.clone());
     let token_id = sac.address();
     let id = env.register(
         LumenRocket,
-        (admin.clone(), token_id.clone(), XLM, 50 * XLM),
+        (
+            admin.clone(),
+            token_id.clone(),
+            tesoreria.clone(),
+            reglas_base(),
+        ),
     );
     let rocket = LumenRocketClient::new(&env, &id);
-    // Banca de 10.000 XLM.
-    StellarAssetClient::new(&env, &token_id).mint(&admin, &(10_000 * XLM));
-    rocket.depositar_banca(&admin, &(10_000 * XLM));
+    // Banca de 10.000 XLM, igual a la reserva.
+    StellarAssetClient::new(&env, &token_id).mint(&admin, &BANCA_INICIAL);
+    rocket.depositar_banca(&admin, &BANCA_INICIAL);
     let token = TokenClient::new(&env, &token_id);
     Juego {
         env,
         rocket,
         token,
         admin,
+        tesoreria,
     }
 }
 
@@ -86,24 +105,25 @@ fn avanzar(j: &Juego, ledgers: u32) {
 
 #[test]
 fn formula_de_explosion() {
-    assert_eq!(juego::explosion_desde(1), juego::EXPLOSION_MAX); // tope x1000
-    assert_eq!(juego::explosion_desde(1_000_000), 97); // explota en la plataforma
-    assert_eq!(juego::explosion_desde(485_000), 200); // justo x2
-    assert_eq!(juego::explosion_desde(485_001), 199); // un poquito menos
-    assert_eq!(juego::explosion_desde(97_000), 1_000); // justo x10
+    assert_eq!(juego::explosion_desde(1, 5), juego::EXPLOSION_MAX); // tope x1000
+    assert_eq!(juego::explosion_desde(1_000_000, 5), 95); // explota en la plataforma
+    assert_eq!(juego::explosion_desde(475_000, 5), 200); // justo x2
+    assert_eq!(juego::explosion_desde(475_001, 5), 199); // un poquito menos
+    assert_eq!(juego::explosion_desde(95_000, 5), 1_000); // justo x10
+    assert_eq!(juego::explosion_desde(450_000, 10), 200); // con ventaja 10, x2 es más difícil
 }
 
 #[test]
-fn probabilidad_real_cerca_de_97_sobre_m() {
+fn probabilidad_real_cerca_de_retorno_sobre_m() {
     // Sorteamos 100.000 explosiones con el PRNG real del entorno y comparamos
-    // la frecuencia de "llegar a xm" con 97 %/m para cada salida.
+    // la frecuencia de "llegar a xm" con (100 − ventaja) %/m para cada salida.
     let j = preparar();
     j.env.cost_estimate().budget().reset_unlimited();
     let n: u32 = 100_000;
     let mut llegan = [0u32; 5];
     j.env.as_contract(&j.rocket.address, || {
         for _ in 0..n {
-            let e = juego::sortear_explosion(&j.env);
+            let e = juego::sortear_explosion(&j.env, VENTAJA);
             for (i, s) in juego::SALIDAS.iter().enumerate() {
                 if e >= *s {
                     llegan[i] += 1;
@@ -112,8 +132,8 @@ fn probabilidad_real_cerca_de_97_sobre_m() {
         }
     });
     for (i, s) in juego::SALIDAS.iter().enumerate() {
-        // esperado en "por diez mil": 9700 * 100 / s
-        let esperado = 970_000 / *s as u64;
+        // esperado en "por diez mil": (100 − ventaja) · 10.000 / s
+        let esperado = (100 - VENTAJA as u64) * 10_000 / *s as u64;
         let real = llegan[i] as u64 * 10_000 / n as u64;
         let margen = 60; // ±0,6 puntos (más de 4 desvíos típicos)
         assert!(
@@ -643,4 +663,123 @@ fn el_evento_vuelo_lleva_topicos_y_datos_como_mapa() {
             campo
         );
     }
+}
+
+// ---------- Tesorería, reserva y ventaja ----------
+
+#[test]
+fn lo_perdido_por_encima_de_la_reserva_va_a_la_tesoreria() {
+    let j = preparar();
+    let p = jugador(&j, 100);
+    j.rocket.cargar(&p, &(10 * XLM), &200, &false);
+    forzar_explosion(&j, &p, 150);
+    j.rocket.despegar(&p);
+    assert_eq!(j.token.balance(&j.tesoreria), 10 * XLM);
+    assert_eq!(j.rocket.banca(), BANCA_INICIAL);
+    assert_eq!(j.rocket.ganancia_total(), 10 * XLM);
+}
+
+#[test]
+fn si_la_banca_quedo_bajo_la_reserva_primero_se_rellena() {
+    let j = preparar();
+    let p = jugador(&j, 100);
+    // Gana 20 XLM con 10 apostados: la banca queda 10 XLM por debajo de la reserva.
+    j.rocket.cargar(&p, &(10 * XLM), &200, &false);
+    forzar_explosion(&j, &p, 300);
+    j.rocket.despegar(&p);
+    assert_eq!(j.rocket.banca(), BANCA_INICIAL - 10 * XLM);
+    // Pierde 30: 10 rellenan la banca y 20 son ganancia.
+    j.rocket.cargar(&p, &(30 * XLM), &200, &false);
+    forzar_explosion(&j, &p, 120);
+    j.rocket.despegar(&p);
+    assert_eq!(j.rocket.banca(), BANCA_INICIAL);
+    assert_eq!(j.token.balance(&j.tesoreria), 20 * XLM);
+}
+
+#[test]
+fn con_escudo_solo_es_ganancia_lo_que_no_se_devuelve() {
+    let j = preparar();
+    let p = jugador(&j, 100);
+    j.rocket.cargar(&p, &(10 * XLM), &300, &true);
+    forzar_explosion(&j, &p, 110);
+    j.rocket.despegar(&p);
+    assert_eq!(j.token.balance(&p), 95 * XLM);
+    assert_eq!(j.token.balance(&j.tesoreria), 5 * XLM);
+}
+
+#[test]
+fn un_combustible_evaporado_tambien_es_ganancia() {
+    let j = preparar();
+    let p = jugador(&j, 100);
+    j.rocket.cargar(&p, &(10 * XLM), &200, &false);
+    avanzar(&j, VENTANA_LANZAMIENTO + 1);
+    j.rocket.despegar(&p);
+    assert_eq!(j.token.balance(&j.tesoreria), 10 * XLM);
+}
+
+#[test]
+fn ganar_no_envia_nada_a_la_tesoreria() {
+    let j = preparar();
+    let p = jugador(&j, 100);
+    j.rocket.cargar(&p, &(10 * XLM), &200, &false);
+    forzar_explosion(&j, &p, 200);
+    j.rocket.despegar(&p);
+    assert_eq!(j.token.balance(&j.tesoreria), 0);
+    assert_eq!(j.rocket.ganancia_total(), 0);
+}
+
+#[test]
+fn ganancia_de_respeta_reserva_y_monto_perdido() {
+    assert_eq!(juego::ganancia_de(10, 1_000, 995), 5);
+    assert_eq!(juego::ganancia_de(10, 1_000, 900), 10);
+    assert_eq!(juego::ganancia_de(10, 900, 1_000), 0);
+    assert_eq!(juego::ganancia_de(0, 2_000, 1_000), 0);
+}
+
+#[test]
+fn el_admin_cambia_las_reglas_dentro_de_los_limites() {
+    let j = preparar();
+    let mut r = reglas_base();
+    r.ventaja_pct = 10;
+    r.reserva = 5_000 * XLM;
+    j.rocket.set_reglas(&r);
+    assert_eq!(j.env.auths()[0].0, j.admin);
+    assert_eq!(j.rocket.config().reglas, r);
+    for ventaja in [0, 21] {
+        let mut mala = reglas_base();
+        mala.ventaja_pct = ventaja;
+        assert_eq!(
+            j.rocket.try_set_reglas(&mala),
+            Err(Ok(err(Error::VentajaInvalida)))
+        );
+    }
+    let mut mala = reglas_base();
+    mala.reserva = -1;
+    assert_eq!(
+        j.rocket.try_set_reglas(&mala),
+        Err(Ok(err(Error::ReglasInvalidas)))
+    );
+    mala = reglas_base();
+    mala.apuesta_max = 0;
+    assert_eq!(
+        j.rocket.try_set_reglas(&mala),
+        Err(Ok(err(Error::ReglasInvalidas)))
+    );
+}
+
+#[test]
+fn el_evento_ganancia_informa_monto_y_total() {
+    use soroban_sdk::{testutils::Events as _, Symbol, TryFromVal, Val};
+    let j = preparar();
+    let p = jugador(&j, 100);
+    j.rocket.cargar(&p, &(4 * XLM), &200, &false);
+    forzar_explosion(&j, &p, 100);
+    j.rocket.despegar(&p);
+    let eventos = j.env.events().all();
+    let hay_ganancia = eventos.events().iter().any(|e| {
+        let soroban_sdk::xdr::ContractEventBody::V0(cuerpo) = e.body.clone();
+        let t0 = Val::try_from_val(&j.env, &cuerpo.topics[0]).unwrap();
+        Symbol::try_from_val(&j.env, &t0).unwrap() == Symbol::new(&j.env, "ganancia")
+    });
+    assert!(hay_ganancia);
 }
