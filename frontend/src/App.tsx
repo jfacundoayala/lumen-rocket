@@ -95,6 +95,8 @@ export default function App() {
   // Estado del jugador
   const [saldo, setSaldo] = useState<bigint | null>(null);
   const [lanzamiento, setLanzamiento] = useState<Lanzamiento | null>(null);
+  // El contrato exige despegar en un ledger posterior a la carga.
+  const [despegueListoEn, setDespegueListoEn] = useState(0);
   const [racha, setRacha] = useState<Racha>();
   const [perfil, setPerfil] = useState<Perfil>();
   const [escudoVuelve, setEscudoVuelve] = useState(0);
@@ -285,6 +287,7 @@ export default function App() {
     try {
       const { hash } = await accion.cargar(direccion, apuesta, salida!, usarEscudo);
       setHashCarga(hash);
+      setDespegueListoEn(Date.now() + (SEG_POR_LEDGER + 1) * 1000);
       localStorage.setItem(`lr:carga:${direccion}`, hash);
       setAviso(
         `Combustible cargado${usarEscudo ? " con escudo" : ""}. El punto de explosión ya quedó sorteado y tienes 15 minutos para despegar.`,
@@ -364,13 +367,15 @@ export default function App() {
 
   const salidaVisible = lanzamiento?.salida_x100 ?? (salidaValida ? salida! : 200);
   const ocupado = fase !== "libre";
+  const esperaDespegue = Math.max(0, Math.ceil((despegueListoEn - ahora) / 1000));
 
   // Espacio despega si hay combustible y si no hace un vuelo de práctica.
   const atajo = useRef(() => {});
   atajo.current = () => {
     if (ocupado) return;
-    if (lanzamiento && direccion) onDespegar();
-    else if (!lanzamiento && salidaValida) onPractica();
+    if (lanzamiento && direccion) {
+      if (esperaDespegue === 0) onDespegar();
+    } else if (salidaValida) onPractica();
   };
   useEffect(() => {
     const alTeclear = (e: KeyboardEvent) => {
@@ -637,13 +642,19 @@ export default function App() {
                   total={VENTANA_LANZAMIENTO * SEG_POR_LEDGER}
                   urgente
                 />
-                <button className={`boton grande ${ocupado ? "" : "despegar"}`} onClick={onDespegar} disabled={ocupado}>
+                <button
+                  className={`boton grande ${ocupado || esperaDespegue > 0 ? "" : "despegar"}`}
+                  onClick={onDespegar}
+                  disabled={ocupado || esperaDespegue > 0}
+                >
                   {fase === "despegando" ? (
                     "Firmando…"
                   ) : fase === "volando" ? (
                     "En vuelo…"
                   ) : evaporado ? (
                     "Cerrar lanzamiento evaporado"
+                  ) : esperaDespegue > 0 ? (
+                    `Cargando combustible… ${esperaDespegue} s`
                   ) : (
                     <>
                       <Rocket size={18} /> Despegar <kbd>Espacio</kbd>
