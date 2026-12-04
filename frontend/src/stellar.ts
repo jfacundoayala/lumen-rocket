@@ -12,9 +12,6 @@ import {
   scValToNative,
   xdr,
 } from "@stellar/stellar-sdk";
-import { StellarWalletsKit } from "@creit.tech/stellar-wallets-kit/sdk";
-import { defaultModules } from "@creit.tech/stellar-wallets-kit/modules/utils";
-import { KitEventType, Networks as RedesKit } from "@creit.tech/stellar-wallets-kit/types";
 import contrato from "./contrato.json";
 
 export const RPC_URL = "https://soroban-testnet.stellar.org";
@@ -74,34 +71,59 @@ export const chance = (salida_x100: number, ventaja_pct: number) => (100 - venta
 
 // ---------- Wallet ----------
 
-let kitListo = false;
+/**
+ * La librería de wallets es lo más pesado de la página. Se descarga aparte,
+ * después del primer pintado, así el juego aparece al instante.
+ */
+let kitPromesa: Promise<{
+  Kit: typeof import("@creit.tech/stellar-wallets-kit/sdk").StellarWalletsKit;
+  Eventos: typeof import("@creit.tech/stellar-wallets-kit/types").KitEventType;
+}> | null = null;
+
+function kit() {
+  kitPromesa ??= Promise.all([
+    import("@creit.tech/stellar-wallets-kit/sdk"),
+    import("@creit.tech/stellar-wallets-kit/modules/utils"),
+    import("@creit.tech/stellar-wallets-kit/types"),
+  ]).then(([sdk, modulos, tipos]) => {
+    sdk.StellarWalletsKit.init({ modules: modulos.defaultModules(), network: tipos.Networks.TESTNET });
+    return { Kit: sdk.StellarWalletsKit, Eventos: tipos.KitEventType };
+  });
+  return kitPromesa;
+}
 
 export function iniciarWallet(alCambiar: (direccion: string | undefined) => void) {
-  if (!kitListo) {
-    StellarWalletsKit.init({ modules: defaultModules(), network: RedesKit.TESTNET });
-    kitListo = true;
-  }
-  const quitar1 = StellarWalletsKit.on(KitEventType.STATE_UPDATED, (e) => alCambiar(e.payload.address));
-  const quitar2 = StellarWalletsKit.on(KitEventType.DISCONNECT, () => alCambiar(undefined));
+  let quitar: (() => void)[] = [];
+  let activo = true;
+  kit().then(({ Kit, Eventos }) => {
+    if (!activo) return;
+    quitar = [
+      Kit.on(Eventos.STATE_UPDATED, (e) => alCambiar(e.payload.address)),
+      Kit.on(Eventos.DISCONNECT, () => alCambiar(undefined)),
+    ];
+  });
   return () => {
-    quitar1();
-    quitar2();
+    activo = false;
+    quitar.forEach((q) => q());
   };
 }
 
 export async function conectar(): Promise<string> {
-  const { address } = await StellarWalletsKit.authModal();
+  const { Kit } = await kit();
+  const { address } = await Kit.authModal();
   return address;
 }
 
 export async function desconectar() {
-  await StellarWalletsKit.disconnect();
+  const { Kit } = await kit();
+  await Kit.disconnect();
 }
 
 /** true si la wallet está en Testnet (o si no lo informa). */
 export async function walletEnTestnet(): Promise<boolean> {
   try {
-    const { networkPassphrase } = await StellarWalletsKit.getNetwork();
+    const { Kit } = await kit();
+    const { networkPassphrase } = await Kit.getNetwork();
     return !networkPassphrase || networkPassphrase === PASSPHRASE;
   } catch {
     return true;
@@ -295,7 +317,8 @@ async function invocar<T>(origen: string, metodo: string, ...args: xdr.ScVal[]):
     .build();
   // Simula, calcula recursos y agrega la restauración automática si un dato estaba archivado.
   const tx = await server.prepareTransaction(borrador);
-  const { signedTxXdr } = await StellarWalletsKit.signTransaction(tx.toXDR(), {
+  const { Kit } = await kit();
+  const { signedTxXdr } = await Kit.signTransaction(tx.toXDR(), {
     networkPassphrase: PASSPHRASE,
     address: origen,
   });
