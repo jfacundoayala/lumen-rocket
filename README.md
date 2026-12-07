@@ -10,7 +10,7 @@
 </div>
 
 > [!NOTE]
-> **Por qué existe:** tarea del **Pura Vida Bootcamp** (Stellar), para practicar almacenamiento con TTL por tipo de dato y la conexión de billeteras con Stellar Wallets Kit. Es un ejercicio del curso, en Testnet y con XLM de prueba.
+> **Por qué existe:** tarea de la **semana 3 del Pura Vida Bootcamp** (Stellar), para practicar almacenamiento con TTL por tipo de dato y la conexión de billeteras con Stellar Wallets Kit. Es un ejercicio del curso, en Testnet y con XLM de prueba.
 
 > El cohete sube, el jugador decide cuándo saltar, y el punto de explosión lo sortea un contrato Soroban en el momento en que se firma la apuesta: nadie lo puede mover después, ni el jugador ni la casa.
 
