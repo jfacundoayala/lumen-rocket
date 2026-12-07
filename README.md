@@ -2,112 +2,73 @@
 
 <img src="frontend/public/cohete.svg" width="72" alt="" />
 
-# Lumen Rocket
-
-**El cohete sube. Tú decides cuándo saltar.**<br/>
-Un crash game donde cada regla, cada XLM y cada explosión viven en la cadena.
+# Lumen Rocket — un crash game donde cada regla y cada XLM viven en la cadena
 
 [![Contrato](https://github.com/jfacundoayala/lumen-rocket/actions/workflows/contrato.yml/badge.svg)](https://github.com/jfacundoayala/lumen-rocket/actions/workflows/contrato.yml)
 [![Pages](https://github.com/jfacundoayala/lumen-rocket/actions/workflows/pages.yml/badge.svg)](https://github.com/jfacundoayala/lumen-rocket/actions/workflows/pages.yml)
 
-### [Despegar ahora →](https://jfacundoayala.github.io/lumen-rocket/)
-
-<img src="docs/img/vuelo.png" width="640" alt="Vuelo en Lumen Rocket con salida en x2 y el cohete siguiendo hasta x5.20" />
-
 </div>
 
-Cargas combustible con XLM, marcas el multiplicador al que quieres llegar y aprietas despegar. La curva trepa, el pulso se acelera y en algún punto el cohete revienta. Si para entonces ya pasó tu marca, cobras. Si no, la banca se queda con la apuesta.
+> [!NOTE]
+> **Por qué existe:** tarea del **Pura Vida Bootcamp** (Stellar), para practicar almacenamiento con TTL por tipo de dato y la conexión de billeteras con Stellar Wallets Kit. Es un ejercicio del curso, en Testnet y con XLM de prueba.
 
-Lo que separa a Lumen Rocket de cualquier crash de casino es dónde vive la verdad. No hay servidor que tire los dados ni base de datos que alguien pueda editar a medianoche. El punto de explosión lo sortea un contrato Soroban en el mismo momento en que firmas la carga, y desde ahí nadie lo puede mover. Ni tú, ni nosotros.
+> El cohete sube, el jugador decide cuándo saltar, y el punto de explosión lo sortea un contrato Soroban en el momento en que se firma la apuesta: nadie lo puede mover después, ni el jugador ni la casa.
+
+**El problema.** En un crash game común el resultado lo tira el servidor de la casa. El jugador no
+puede comprobar que la explosión no se eligió después de ver su apuesta, ni cuál es la ventaja real
+de la casa, ni si la casa tiene con qué pagar un premio grande. Tiene que confiar en una base de
+datos que alguien puede editar.
+
+**El caso de ejemplo.** Un jugador carga 10 XLM y marca su salida en x2. Al firmar `cargar`, el
+contrato cobra la apuesta y sortea en secreto dónde explota el cohete. En la transacción siguiente
+firma `despegar`: el cohete sigue hasta x5.20, ya pasó su marca, y el contrato le paga 20 XLM. Si
+hubiera explotado en x1.40, la apuesta quedaba en la banca. La chance de llegar a x2 es 47,5 %.
+
+<p align="center"><img src="docs/img/vuelo.png" width="640" alt="Vuelo en Lumen Rocket con salida en x2 y el cohete siguiendo hasta x5.20" /></p>
+
+**Pura Vida Bootcamp · Stellar Testnet, con XLM de prueba sin valor real**
+
+## Links
 
 | | |
 |---|---|
-| Contrato en Testnet | `CC7A6AV6RP3NB7AGAN2T4M65AAOSELV5O7T7VZ6MSYOMYTCAJDNGJPJL` |
-| Explorador | [Ver en stellar.expert](https://stellar.expert/explorer/testnet/contract/CC7A6AV6RP3NB7AGAN2T4M65AAOSELV5O7T7VZ6MSYOMYTCAJDNGJPJL) |
-| Red | Stellar Testnet, con XLM de prueba sin valor real |
+| **Demo en vivo** | **[jfacundoayala.github.io/lumen-rocket](https://jfacundoayala.github.io/lumen-rocket/)** |
+| Contrato | [`CC7A6AV6RP3NB7AGAN2T4M65AAOSELV5O7T7VZ6MSYOMYTCAJDNGJPJL`](https://stellar.expert/explorer/testnet/contract/CC7A6AV6RP3NB7AGAN2T4M65AAOSELV5O7T7VZ6MSYOMYTCAJDNGJPJL) en Stellar Testnet |
+| Demo en la red | Cada vuelo de la web enlaza la transacción de la carga y la del despegue. Todas las llamadas al contrato se ven en [stellar.expert](https://stellar.expert/explorer/testnet/contract/CC7A6AV6RP3NB7AGAN2T4M65AAOSELV5O7T7VZ6MSYOMYTCAJDNGJPJL) |
+| Docs | [Arquitectura y decisiones de diseño](docs/arquitectura.md) |
 
-## Tres pasos hasta las estrellas
+## Qué hace
 
-1. **Conecta tu wallet.** Varial, xBull, Lobstr, Albedo o Hana, todas a través de Stellar Wallets Kit. Si tu cuenta está vacía, la página te acerca Friendbot en un clic.
-2. **Carga combustible.** Apuesta entre 1 y 50 XLM y elige tu salida entre x1.10 y x50. En cuanto firmas, el contrato fija en secreto dónde va a explotar el cohete.
-3. **Despega.** Tienes 15 minutos. Si el cohete alcanza tu salida, cobras la apuesta multiplicada. Si explota antes, la pierdes. Si dejas pasar el plazo, el combustible se evapora.
+1. **Conectar.** El jugador conecta una wallet de Stellar Wallets Kit en Testnet. Si la cuenta está vacía, la web la fondea con Friendbot.
+2. **Cargar.** `cargar` cobra una apuesta de 1 a 50 XLM con una salida entre x1.10 y x50 (y, si quiere, el escudo diario). En la misma llamada el contrato toma un entero `r` uniforme entre 1 y 1.000.000 y fija `explosion_x100 = (100 − ventaja) × 1.000.000 / r`, con techo en x1000.
+3. **Despegar.** `despegar` exige la firma del jugador, un ledger posterior al de la carga y que no hayan pasado 15 minutos. Si la explosión supera la salida, paga la apuesta multiplicada. Si no, la apuesta queda en la banca. Si el plazo vence, el combustible se pierde.
+4. **Repartir lo perdido.** Cada apuesta perdida rellena la banca hasta su reserva. Lo que pasa de la reserva va a la tesorería en la misma transacción, suma a `ganancia_total` y deja un evento `ganancia`.
+5. **Proteger la banca.** Ningún premio posible supera el 5 % de la banca (`apuesta_max`). El admin solo puede usar `depositar_banca`, `retirar_banca` por encima de la reserva y `set_reglas`, que no puede bajar la reserva.
+6. **Jugar con TTL.** Racha, escudo diario y ranking semanal viven en almacenamiento temporal y vencen solos; el perfil es persistente. Se leen con `racha`, `escudo`, `perfil`, `top10`, `top_semana`, `ultimos_vuelos`, `banca` y `config`.
 
-¿Quieres sentir el vuelo antes de firmar nada? El **vuelo de práctica** corre el mismo sorteo que el contrato, en tu navegador y sin gastar un stroop.
+| Salida | x1.5 | x2 | x3 | x5 | x10 | x50 |
+|---|---|---|---|---|---|---|
+| Chance (0,95 ÷ m) | 63,3 % | 47,5 % | 31,7 % | 19,0 % | 9,5 % | 1,9 % |
 
-## Más que un vuelo
+**Resultados:** 45 tests del contrato, entre ellos uno que contrasta la curva de explosiones contra 100.000 muestras del PRNG de Soroban y otro con un contrato atacante que intenta cargar y despegar en el mismo ledger y choca contra `DespegueAnticipado`. La ventaja de la casa desplegada es del 5 % y la reserva de la banca, 9.000 XLM. Al 7/12/2026, stellar.expert registra 26 invocaciones al contrato y 0 errores.
 
-- **Escudo diario.** Una vez cada 24 horas puedes volar protegido. Si el cohete explota antes de tu salida, tu racha sigue en pie.
-- **Rachas.** Encadena victorias saltando en x2 o más alto. Veinticuatro horas sin jugar y la racha se apaga.
-- **Temporadas semanales.** Top 10 de esta semana, de la anterior y de todos los tiempos, sin que nadie tenga que reiniciar nada.
-- **Vuelos en vivo.** Lo que juega el resto aparece al instante, leído directo de los eventos del contrato.
-- **Todo verificable.** Cada resultado enlaza la transacción donde se sorteó la explosión y la del despegue.
-- **Logros, repetir vuelo, compartir y sonido** para los que se quedan una ronda más.
+## Por qué blockchain
 
-## Las cuentas claras
-
-Lumen Rocket no esconde su matemática. La ventaja de la casa es del 5 % y está escrita en el contrato, a la vista de cualquiera que lo consulte. La chance de llegar a ×m es exactamente 0,95 ÷ m, y uno de cada veinte vuelos explota apenas sale de la plataforma.
-
-| Salida | Chance | Pago |
-|---|---|---|
-| x1.5 | 63,3 % | ×1.5 |
-| x2 | 47,5 % | ×2 |
-| x3 | 31,7 % | ×3 |
-| x5 | 19,0 % | ×5 |
-| x10 | 9,5 % | ×10 |
-| x50 | 1,9 % | ×50 |
-
-Por dentro el contrato toma un entero `r` uniforme entre 1 y 1.000.000 y calcula `explosion_x100 = (100 − ventaja) × 1.000.000 / r`, con techo en x1000. Un test contrasta esa curva contra 100.000 muestras del PRNG real de Soroban.
-
-### Banca, reserva y tesorería
-
-Una casa que no puede pagar no es una casa. Por eso el dinero se mueve con tres reglas simples que el contrato cumple solo.
-
-- **La banca paga los premios.** Ningún vuelo puede prometer más del 5 % de lo que hay en ella, así un golpe de suerte nunca la deja seca.
-- **La reserva va primero.** Cada apuesta perdida rellena la banca hasta su piso de 9.000 XLM antes de cualquier otra cosa.
-- **El excedente es la ganancia de Lumen.** Lo que supera la reserva viaja a la tesorería del proyecto en la misma transacción, suma al contador `ganancia_total` y deja un evento `ganancia` en la cadena.
-
-- **La reserva no se toca.** El admin solo puede retirar lo que pasa de la reserva, y la reserva solo puede subir. Ni siquiera el dueño del contrato puede llevarse la plata que paga los premios.
-
-Cualquiera puede leer la reserva, la banca y la ganancia acumulada desde el panel **Reglas de la casa** o desde el explorador. Las ganancias de Lumen se ven igual que los premios de los jugadores, con su transacción y su monto, y cada depósito, retiro o cambio de reglas deja su propio evento.
-
-## TTL, la memoria con fecha de vencimiento
-
-En Soroban cada dato vive una cantidad de ledgers y Lumen Rocket convierte eso en mecánica de juego. El almacenamiento **temporal** se borra solo y es el más barato. El **persistente** se archiva y se puede restaurar. El de **instancia** comparte vida con el contrato. Cada dato usa el que corresponde a cuánto tiene que durar.
-
-| Dato | Tipo | Vida | Por qué |
-|---|---|---|---|
-| Combustible cargado | Temporal | 15 min más 1 h de margen | Solo importa un rato. Si alguien lo abandona, la red lo limpia sin costo para nadie. |
-| Uso del escudo | Temporal | 24 h más 1 h | Mientras existe, el escudo se recarga. Cuando vence, vuelve solo. |
-| Racha | Temporal | 24 h más 1 h, renovada en cada vuelo | Que caduque sola es la regla del juego. |
-| Ranking semanal | Temporal | Hasta el cierre de la semana siguiente | Temporadas automáticas sin una línea de código de limpieza. |
-| Perfil del jugador | Persistente | 30 días, extendido en cada vuelo | Tu historia no se reconstruye. Si se archiva, vuelve cuando vuelves a jugar. |
-| Reglas, ganancia, Top 10 y últimos vuelos | Instancia | 30 días, extendido en cada llamada | Estado global que nunca debe archivarse. |
-
-**El TTL limpia, el contrato decide.** Cualquier cuenta puede extender el TTL de cualquier entrada, así que el juego nunca confía solo en él. El combustible guarda `vence_en`, la racha y el escudo guardan su último ledger y el ranking se indexa por número de semana. El contrato compara esos valores con el ledger actual, y hay tests que estiran el TTL a mano para comprobar que igual da por vencido lo que tiene que vencer.
-
-En pantalla ese tiempo se ve con barras que se vacían. El panel **TTL en la red** va más lejos y consulta `getLedgerEntries` para mostrar el `liveUntilLedgerSeq` real de cada entrada, o avisa cuando la red ya la borró.
-
-## Blindado por diseño
-
-| Ataque | Por qué no funciona |
+| Pregunta | Respuesta |
 |---|---|
-| Simular el despegue y enviarlo solo si gana | La explosión se sortea al cargar. Cuando firmas el despegue ya está fija. |
-| Un contrato intermediario que carga, despega y revierte si pierde | Carga y despegue nunca comparten ledger. Un test lo prueba con un contrato atacante que choca contra `DespegueAnticipado`. |
-| Leer la explosión desde el ledger | Apuesta y salida ya están fijadas y la única salida es no despegar, que también pierde. |
-| Estirar el TTL para congelar un lanzamiento | El contrato verifica `vence_en` por su cuenta. |
-| Vaciar la banca con un solo vuelo | Ningún premio posible supera el 5 % de la banca. |
-| Muchas cuentas exprimiendo el escudo | El escudo cuida la racha y no devuelve dinero, así ningún vuelo tiene valor esperado positivo. |
-| El admin vaciando la banca | `retirar_banca` no puede tocar la reserva y `set_reglas` no puede bajarla. |
-| Firmas ajenas | `cargar` y `despegar` exigen la firma del jugador. `set_reglas` y `retirar_banca` exigen la del admin. |
+| ¿Quién desconfía de quién? | El jugador desconfía de que la casa elija la explosión después de ver su apuesta o de que no pueda pagar. La casa desconfía de que el jugador vea el resultado antes de comprometerse o lo revierta si pierde |
+| ¿Qué evento dispara algo on-chain? | `cargar` cobra la apuesta y sortea la explosión; `despegar` la compara con la salida y paga; una derrota manda el excedente a la tesorería |
+| ¿Qué pasa si alguien miente o no cumple? | La casa no puede cambiar una explosión ya sorteada ni retirar la reserva. El jugador no puede simular el despegue y enviarlo solo si gana, porque la explosión ya está fija, ni cargar y despegar en el mismo ledger. Si no despega a tiempo, pierde la apuesta |
+| ¿Quién paga o cobra, y cuánto? | El jugador apuesta de 1 a 50 XLM y cobra apuesta × salida si gana. La banca paga los premios. La casa cobra solo lo que supera la reserva de 9.000 XLM, con una ventaja escrita del 5 % |
 
-Lo que todavía no resuelve, dicho de frente. El PRNG de Soroban alcanza para Testnet pero no para dinero real, que pediría aleatoriedad verificable externa. El punto de explosión queda en el ledger y se puede leer, aunque no sirve de nada con la apuesta ya fijada. Si muchos jugadores cargan apuestas máximas a la vez, la banca podría quedar corta y el último ganador cobraría lo que haya, algo que el tope del 5 % hace muy improbable. Y un combustible que nadie vuelve a tocar se borra con su TTL sin sumar al perfil.
+Sin la cadena, el jugador tendría que creerle al servidor de la casa. Con el contrato, el sorteo, la ventaja, la banca y cada pago son públicos y nadie los puede editar.
 
-## Bajo el capó
+## Correr
 
-45 tests del contrato corren en cada push junto con `cargo fmt`, `clippy` sin warnings y la compilación a WASM. El frontend se publica solo en GitHub Pages.
+Necesitas Rust con el target `wasm32v1-none`, [Stellar CLI](https://developers.stellar.org/docs/tools/cli) 30 o superior y Node 20 o superior.
 
 ```bash
-cargo test                 # tests del contrato
+cargo test                 # 45 tests del contrato
 ./scripts/deploy.sh        # despliega en Testnet, carga la banca y escribe el ID en el frontend
 
 cd frontend
@@ -115,10 +76,36 @@ npm install
 npm run dev
 ```
 
-Necesitas Rust con el target `wasm32v1-none`, [Stellar CLI](https://developers.stellar.org/docs/tools/cli) 30 o superior y Node 20 o superior. La arquitectura y las decisiones de diseño están contadas en [docs/arquitectura.md](docs/arquitectura.md).
+## Real vs simulado
 
-<div align="center">
+| Real | Simulado |
+|---|---|
+| Contrato desplegado en Stellar Testnet, con XLM nativo vía su Stellar Asset Contract | El XLM es de Testnet y no tiene valor |
+| Sorteo, pagos, banca, reserva y tesorería ejecutados por el contrato | El vuelo de práctica corre el mismo sorteo en el navegador, sin tocar la red |
+| Rachas, escudo, rankings y perfil guardados on-chain con su TTL | La aleatoriedad es el PRNG de Soroban, suficiente para Testnet pero no para dinero real |
 
-Rust · soroban-sdk 30 · React 19 · Vite · TypeScript · @stellar/stellar-sdk · Stellar Wallets Kit · GitHub Pages
+## Estructura
 
-</div>
+```
+contracts/lumen-rocket/src
+  lib.rs        interfaz pública: valida, mueve fondos y coordina
+  juego.rs      reglas puras: sorteo, pago, tope por banca, ganancia y rankings
+  almacen.rs    cada dato con su tipo de almacenamiento y su TTL
+  tipos.rs      estructuras, claves y errores
+  eventos.rs    eventos cargado, vuelo, ganancia, deposito, retiro y reglas
+  test.rs       45 tests
+frontend/       React, Vite, TypeScript y Stellar Wallets Kit, publicado en GitHub Pages
+scripts/        deploy.sh para Testnet
+docs/           arquitectura y captura del vuelo
+```
+
+## Límites
+
+- Solo Testnet. Con dinero real haría falta aleatoriedad verificable externa en lugar del PRNG de Soroban.
+- El punto de explosión queda en el ledger y se puede leer, aunque no sirve de nada con la apuesta ya fijada.
+- Si muchos jugadores cargan apuestas máximas a la vez, la banca podría quedar corta y el último ganador cobraría lo que haya. El tope del 5 % lo hace muy improbable.
+- Un combustible que nadie vuelve a tocar se borra con su TTL sin sumar al perfil.
+- El admin puede cambiar las reglas con `set_reglas` (sin bajar la reserva). Los lanzamientos ya sorteados no se ven afectados.
+- Sin auditoría externa.
+
+Juan Facundo Ayala ([@jfacundoayala](https://github.com/jfacundoayala)) · Rust · soroban-sdk 30 · React 19 · Vite · @stellar/stellar-sdk
