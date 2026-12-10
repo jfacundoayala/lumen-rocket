@@ -408,8 +408,24 @@ export function GuiaRapida() {
 // ---------- TTL en la red ----------
 
 const DIA = 17_280;
-const DATOS: { id: DatoTtl; nombre: string; tipo: "Temporal" | "Persistente" | "Instancia"; vidaMax: number; vacio: string }[] = [
-  { id: "lanzamiento", nombre: "Combustible", tipo: "Temporal", vidaMax: 900, vacio: "Sin carga, no ocupa la red." },
+const DATOS: {
+  id: DatoTtl;
+  nombre: string;
+  tipo: "Temporal" | "Persistente" | "Instancia";
+  vidaMax: number;
+  vacio: string;
+  archivado?: string;
+}[] = [
+  // Persistente: la red le da su mínimo para persistentes. Si nadie despega, se archiva
+  // y la próxima carga lo cierra como evaporado.
+  {
+    id: "lanzamiento",
+    nombre: "Combustible",
+    tipo: "Persistente",
+    vidaMax: 30 * DIA,
+    vacio: "Sin carga, no ocupa la red.",
+    archivado: "Tu próxima carga lo cierra como evaporado.",
+  },
   { id: "escudo", nombre: "Uso del escudo", tipo: "Temporal", vidaMax: DIA + 720, vacio: "Sin registro, escudo disponible." },
   { id: "racha", nombre: "Racha", tipo: "Temporal", vidaMax: DIA + 720, vacio: "Sin racha activa." },
   { id: "semana", nombre: "Ranking semanal", tipo: "Temporal", vidaMax: 14 * DIA + 720, vacio: "Nadie jugó esta semana." },
@@ -458,7 +474,7 @@ export function PanelTtlRed({
                 {vivo
                   ? `Vive hasta el ledger ${hasta.toLocaleString("es")}`
                   : archivado
-                    ? "Tu próximo vuelo lo restaura en la misma firma."
+                    ? (d.archivado ?? "Tu próximo vuelo lo restaura en la misma firma.")
                     : d.vacio}
               </small>
             </div>
@@ -472,7 +488,17 @@ export function PanelTtlRed({
 
 // ---------- Reglas de la casa ----------
 
-export function PanelCasa({ config, banca, ganancia }: { config?: Config; banca?: bigint; ganancia?: bigint }) {
+export function PanelCasa({
+  config,
+  banca,
+  comprometido,
+  ganancia,
+}: {
+  config?: Config;
+  banca?: bigint;
+  comprometido: bigint;
+  ganancia?: bigint;
+}) {
   if (!config) return null;
   const { reserva, ventaja_pct } = config.reglas;
   const cobertura = banca !== undefined && reserva > 0n ? Number((banca * 1000n) / reserva) / 10 : 100;
@@ -514,6 +540,8 @@ export function PanelCasa({ config, banca, ganancia }: { config?: Config; banca?
           tesorería de Lumen
         </a>
         . Todo queda escrito en el contrato.
+        {comprometido > 0n &&
+          ` Hay ${xlm(comprometido)} XLM reservados para premios de vuelos sin cerrar: no se pueden retirar ni cuentan para el tope de apuesta.`}
       </p>
     </section>
   );

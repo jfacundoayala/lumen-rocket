@@ -81,6 +81,8 @@ export default function App() {
   // Estado global del contrato
   const [config, setConfig] = useState<Config>();
   const [banca, setBanca] = useState<bigint>();
+  // Premios reservados para lanzamientos sin cerrar. No cuentan para el tope de apuesta.
+  const [comprometido, setComprometido] = useState<bigint>(0n);
   const [ganancia, setGanancia] = useState<bigint>();
   const [top, setTop] = useState<Puesto[]>([]);
   const [semana, setSemana] = useState<Semana>();
@@ -133,9 +135,10 @@ export default function App() {
   const refrescarGlobal = useCallback(async () => {
     if (!CONTRACT_ID) return;
     try {
-      const [c, b, g, t, s0, s1, u, seq] = await Promise.all([
+      const [c, b, r, g, t, s0, s1, u, seq] = await Promise.all([
         lectura.config(),
         lectura.banca(),
+        lectura.comprometido(),
         lectura.gananciaTotal(),
         lectura.top10(),
         lectura.topSemana(0),
@@ -145,6 +148,7 @@ export default function App() {
       ]);
       setConfig(c);
       setBanca(b);
+      setComprometido(r);
       setGanancia(g);
       setTop(t);
       setSemana(s0);
@@ -241,9 +245,10 @@ export default function App() {
   const salidaValida = salida !== null && salida >= SALIDA_MIN && salida <= SALIDA_MAX;
   const maximo = useMemo(() => {
     if (!config || banca === undefined || !salidaValida) return undefined;
-    const porBanca = (((banca * TOPE_BANCA_PCT) / 100n) * 100n) / BigInt(salida!);
+    const libre = banca - comprometido;
+    const porBanca = (((libre * TOPE_BANCA_PCT) / 100n) * 100n) / BigInt(salida!);
     return porBanca < config.reglas.apuesta_max ? porBanca : config.reglas.apuesta_max;
-  }, [config, banca, salida, salidaValida]);
+  }, [config, banca, comprometido, salida, salidaValida]);
 
   const problema = (() => {
     if (!salidaValida) return "El multiplicador tiene que estar entre x1.10 y x50.";
@@ -637,7 +642,7 @@ export default function App() {
                   {lanzamiento.escudo && " y escudo"}. El punto de explosión ya está sorteado y no cambia.
                 </p>
                 <BarraTtl
-                  titulo={evaporado ? "El combustible se evaporó" : "Combustible (almacenamiento temporal)"}
+                  titulo={evaporado ? "El combustible se evaporó" : "Combustible, 15 minutos para despegar"}
                   restante={restanteLanzamiento}
                   total={VENTANA_LANZAMIENTO * SEG_POR_LEDGER}
                   urgente
@@ -671,7 +676,7 @@ export default function App() {
           <PanelEnVivo eventos={enVivo} ultimos={ultimos} yo={direccion} />
           <PanelRanking semana={semana} pasada={pasada} historico={top} yo={direccion} ledgerAhora={ledgerAhora} />
           <PanelRecord conectado={!!direccion} perfil={perfil} />
-          <PanelCasa config={config} banca={banca} ganancia={ganancia} />
+          <PanelCasa config={config} banca={banca} comprometido={comprometido} ganancia={ganancia} />
           {direccion && <PanelLogros obtenidos={obtenidos} />}
         </aside>
       </main>
@@ -704,7 +709,8 @@ export default function App() {
           </h2>
           <ul>
             <li>
-              <strong>Combustible</strong>, temporal. Vale 15 minutos y después la red lo borra.
+              <strong>Combustible</strong>, persistente. Vale 15 minutos. Si no despegas, la red lo archiva y tu próxima
+              carga lo cierra como evaporado, así una derrota siempre cuenta.
             </li>
             <li>
               <strong>Escudo</strong>, temporal. Su uso queda registrado 24 h y cuando el registro vence, vuelve.
