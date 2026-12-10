@@ -191,6 +191,10 @@ impl LumenRocket {
         if monto <= 0 {
             panic_with_error!(&env, Error::MontoInvalido);
         }
+        // Retirar hacia el propio contrato no mueve nada y dejaría un evento engañoso.
+        if a == env.current_contract_address() {
+            panic_with_error!(&env, Error::DestinoInvalido);
+        }
         let tk = token::Client::new(&env, &config.token);
         let piso = piso_de_banca(&env, &config);
         let disponible = tk

@@ -657,6 +657,17 @@ fn el_admin_nunca_toca_la_reserva() {
 }
 
 #[test]
+fn no_se_puede_retirar_hacia_el_propio_contrato() {
+    let j = preparar();
+    let p = jugador(&j, 100);
+    j.rocket.depositar_banca(&p, &(10 * XLM));
+    assert_eq!(
+        j.rocket.try_retirar_banca(&j.rocket.address, &XLM),
+        Err(Ok(err(Error::DestinoInvalido)))
+    );
+}
+
+#[test]
 fn cargar_pide_firma_del_jugador() {
     let j = preparar();
     let p = jugador(&j, 100);

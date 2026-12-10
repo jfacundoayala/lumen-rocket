@@ -33,6 +33,8 @@ pub enum Error {
     LanzamientoVigente = 13,
     /// Una cuenta de montos no entra en un i128 (montos imposibles en la práctica).
     Desborde = 14,
+    /// El destino del retiro es el propio contrato.
+    DestinoInvalido = 15,
 }
 
 /// Reglas económicas del juego. Las fija el constructor y solo el admin las cambia.
