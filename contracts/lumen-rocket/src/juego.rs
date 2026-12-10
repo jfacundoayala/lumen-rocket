@@ -76,8 +76,9 @@ pub fn ganancia_de(perdido: i128, banca: i128, reserva: i128) -> i128 {
 /// Apuesta máxima que la banca puede cubrir para una salida dada. `None` si la
 /// cuenta no entra en un i128.
 pub fn apuesta_max_por_banca(banca: i128, salida_x100: u32) -> Option<i128> {
-    let tope_pago = banca.checked_mul(TOPE_BANCA_PCT)? / 100;
-    Some(tope_pago.checked_mul(100)? / salida_x100 as i128)
+    // tope de pago = banca × 5 %, y apuesta = tope × 100 / salida. Los dos 100 se
+    // cancelan, así no se divide antes de multiplicar ni se pierde precisión.
+    Some(banca.checked_mul(TOPE_BANCA_PCT)? / salida_x100 as i128)
 }
 
 /// Inserta o mejora al jugador en el Top 10 (ordenado de mayor a menor racha).
