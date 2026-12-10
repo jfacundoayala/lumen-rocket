@@ -40,7 +40,7 @@ El sorteo ocurre en la primera transacción y el resultado se aplica en la segun
 | `almacen.rs` | Lectura y escritura de cada dato con su tipo de almacenamiento y su TTL. |
 | `tipos.rs` | Estructuras, claves y códigos de error. |
 | `eventos.rs` | Eventos `cargado`, `vuelo`, `ganancia`, `deposito`, `retiro` y `reglas`. |
-| `test.rs` | 45 tests unitarios con el entorno de pruebas de Soroban. |
+| `test.rs` | 61 tests unitarios con el entorno de pruebas de Soroban. |
 
 Toda decisión de vida útil vive en `almacen.rs`. Las reglas de `juego.rs` no conocen el almacenamiento, y eso permite probarlas en aislamiento, por ejemplo la distribución del sorteo con 100.000 muestras o el reparto entre reserva y tesorería.
 
@@ -59,7 +59,9 @@ pub struct Reglas {
 
 Cuando un jugador pierde, el contrato calcula `ganancia_de(perdido, banca, reserva)`. El resultado es lo que la banca tiene por encima de la reserva, sin pasar de lo que se perdió en ese vuelo y nunca negativo. Ese monto se transfiere a la tesorería, se suma a `ganancia_total` y se publica en un evento `ganancia`. El escudo no devuelve dinero, así que con escudo la apuesta perdida cuenta entera, igual que un combustible evaporado.
 
-El admin no puede vaciar lo que paga los premios. `retirar_banca` rechaza cualquier monto que deje la banca por debajo de la reserva y `set_reglas` rechaza una reserva menor a la vigente.
+Cada carga suma su premio posible (apuesta × salida) a `comprometido`, en la instancia, y cerrar el vuelo lo descuenta. Esa parte de la banca ya tiene dueño: el tope del 5 % se mide contra la banca libre (`banca − comprometido`) y el piso de la banca es la reserva o lo comprometido, lo que sea mayor. Así la banca siempre cubre todos los premios pendientes y un ganador cobra siempre el premio entero.
+
+El admin no puede vaciar lo que paga los premios. `retirar_banca` rechaza cualquier monto que deje la banca por debajo de ese piso (o que vaya al propio contrato) y `set_reglas` rechaza una reserva menor a la vigente.
 
 ### Errores
 
@@ -77,6 +79,9 @@ El admin no puede vaciar lo que paga los premios. `retirar_banca` rechaza cualqu
 | 10 | `DespegueAnticipado` | Se intenta despegar en el mismo ledger de la carga. |
 | 11 | `RetiroSobreReserva` | El retiro dejaría la banca por debajo de la reserva. |
 | 12 | `ReservaEnBaja` | Las reglas nuevas bajan la reserva. |
+| 13 | `LanzamientoVigente` | `cerrar_vencido` sobre un lanzamiento que todavía está en sus 15 minutos. |
+| 14 | `Desborde` | Una cuenta de montos no entra en un i128 (imposible con montos reales). |
+| 15 | `DestinoInvalido` | `retirar_banca` hacia el propio contrato. |
 
 ## Frontend
 
@@ -96,6 +101,7 @@ El vuelo de práctica reproduce el sorteo del contrato en el navegador con la ve
 ## Decisiones
 
 - **Dos transacciones en vez de una.** Cuesta una firma más y a cambio elimina el ataque de simular y revertir.
+- **Lanzamiento persistente aunque dure 15 minutos.** Cada dato tiene el almacenamiento que pide su vida: temporal cuando desaparecer es el resultado buscado (la racha se apaga, el escudo vuelve, el ranking viejo se borra) y persistente cuando el dato obliga al contrato. El lanzamiento guarda una apuesta cobrada, un premio reservado y un resultado sin registrar. Si fuera temporal, un jugador que lee en el ledger que va a perder podría no despegar, esperar a que la red lo borre y conservar su racha. Persistente, la red lo archiva y el contrato lo cierra como evaporado en la próxima carga o con `cerrar_vencido`, que cualquiera puede llamar porque el resultado ya está decidido.
 - **Vencimientos lógicos.** Cualquiera puede extender el TTL de una entrada, así que el contrato guarda el ledger de vencimiento y lo verifica él mismo. El TTL solo se encarga de limpiar.
 - **Temporadas sin código de limpieza.** El ranking semanal usa almacenamiento temporal con clave por número de semana y al vencer desaparece solo.
 - **Tope de premio por banca.** Ninguna apuesta puede ganar más del 5 % de la banca, para que un solo vuelo no la vacíe.

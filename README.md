@@ -41,16 +41,16 @@ hubiera explotado en x1.40, la apuesta quedaba en la banca. La chance de llegar 
 
 1. **Conectar.** El jugador conecta una wallet de Stellar Wallets Kit en Testnet. Si la cuenta está vacía, la web la fondea con Friendbot.
 2. **Cargar.** `cargar` cobra una apuesta de 1 a 50 XLM con una salida entre x1.10 y x50 (y, si quiere, el escudo diario). En la misma llamada el contrato toma un entero `r` uniforme entre 1 y 1.000.000 y fija `explosion_x100 = (100 − ventaja) × 1.000.000 / r`, con techo en x1000.
-3. **Despegar.** `despegar` exige la firma del jugador, un ledger posterior al de la carga y que no hayan pasado 15 minutos. Si la explosión supera la salida, paga la apuesta multiplicada. Si no, la apuesta queda en la banca. Si el plazo vence, el combustible se pierde.
+3. **Despegar.** `despegar` exige la firma del jugador, un ledger posterior al de la carga y que no hayan pasado 15 minutos. Si la explosión supera la salida, paga la apuesta multiplicada. Si no, la apuesta queda en la banca. Si el plazo vence, el combustible se pierde: la próxima carga del jugador, o `cerrar_vencido` llamada por cualquiera, lo cierra como evaporado.
 4. **Repartir lo perdido.** Cada apuesta perdida rellena la banca hasta su reserva. Lo que pasa de la reserva va a la tesorería en la misma transacción, suma a `ganancia_total` y deja un evento `ganancia`.
-5. **Proteger la banca.** Ningún premio posible supera el 5 % de la banca (`apuesta_max`). El admin solo puede usar `depositar_banca`, `retirar_banca` por encima de la reserva y `set_reglas`, que no puede bajar la reserva.
-6. **Jugar con TTL.** Racha, escudo diario y ranking semanal viven en almacenamiento temporal y vencen solos; el perfil es persistente. Se leen con `racha`, `escudo`, `perfil`, `top10`, `top_semana`, `ultimos_vuelos`, `banca` y `config`.
+5. **Proteger la banca.** Cada carga reserva su premio posible (`comprometido`) hasta que el vuelo se cierra, y ningún premio supera el 5 % de la banca libre (`apuesta_max`). El admin solo puede usar `depositar_banca`, `retirar_banca` por encima de la reserva y de los premios reservados, y `set_reglas`, que no puede bajar la reserva.
+6. **Jugar con TTL.** Racha, escudo diario y ranking semanal viven en almacenamiento temporal y vencen solos; el perfil y el lanzamiento pendiente son persistentes (un lanzamiento sin cerrar se archiva, no se borra, así una derrota siempre cuenta). Se leen con `racha`, `escudo`, `perfil`, `top10`, `top_semana`, `ultimos_vuelos`, `banca`, `comprometido` y `config`.
 
 | Salida | x1.5 | x2 | x3 | x5 | x10 | x50 |
 |---|---|---|---|---|---|---|
 | Chance (0,95 ÷ m) | 63,3 % | 47,5 % | 31,7 % | 19,0 % | 9,5 % | 1,9 % |
 
-**Resultados:** 45 tests del contrato, entre ellos uno que contrasta la curva de explosiones contra 100.000 muestras del PRNG de Soroban y otro con un contrato atacante que intenta cargar y despegar en el mismo ledger y choca contra `DespegueAnticipado`. La ventaja de la casa desplegada es del 5 % y la reserva de la banca, 9.000 XLM. Al 7/12/2026, stellar.expert registra 26 invocaciones al contrato y 0 errores.
+**Resultados:** 61 tests del contrato, entre ellos uno que contrasta la curva de explosiones contra 100.000 muestras del PRNG de Soroban y otro con un contrato atacante que intenta cargar y despegar en el mismo ledger y choca contra `DespegueAnticipado`. La ventaja de la casa desplegada es del 5 % y la reserva de la banca, 9.000 XLM. Al 7/12/2026, stellar.expert registra 26 invocaciones al contrato y 0 errores.
 
 ## Por qué blockchain
 
@@ -68,7 +68,7 @@ Sin la cadena, el jugador tendría que creerle al servidor de la casa. Con el co
 Necesitas Rust con el target `wasm32v1-none`, [Stellar CLI](https://developers.stellar.org/docs/tools/cli) 30 o superior y Node 20 o superior.
 
 ```bash
-cargo test                 # 45 tests del contrato
+cargo test                 # 61 tests del contrato
 ./scripts/deploy.sh        # despliega en Testnet, carga la banca y escribe el ID en el frontend
 
 cd frontend
@@ -93,7 +93,7 @@ contracts/lumen-rocket/src
   almacen.rs    cada dato con su tipo de almacenamiento y su TTL
   tipos.rs      estructuras, claves y errores
   eventos.rs    eventos cargado, vuelo, ganancia, deposito, retiro y reglas
-  test.rs       45 tests
+  test.rs       61 tests
 frontend/       React, Vite, TypeScript y Stellar Wallets Kit, publicado en GitHub Pages
 scripts/        deploy.sh para Testnet
 docs/           arquitectura y captura del vuelo
@@ -103,8 +103,7 @@ docs/           arquitectura y captura del vuelo
 
 - Solo Testnet. Con dinero real haría falta aleatoriedad verificable externa en lugar del PRNG de Soroban.
 - El punto de explosión queda en el ledger y se puede leer, aunque no sirve de nada con la apuesta ya fijada.
-- Si muchos jugadores cargan apuestas máximas a la vez, la banca podría quedar corta y el último ganador cobraría lo que haya. El tope del 5 % lo hace muy improbable.
-- Un combustible que nadie vuelve a tocar se borra con su TTL sin sumar al perfil.
+- El contrato desplegado es la versión anterior; los arreglos de la auditoría del 10/12/2026 (premios reservados, lanzamiento persistente con `cerrar_vencido`, errores 13 a 15) llegan con el próximo despliegue. No tiene función de upgrade: hace falta un contrato nuevo.
 - El admin puede cambiar las reglas con `set_reglas` (sin bajar la reserva). Los lanzamientos ya sorteados no se ven afectados.
 - Sin auditoría externa.
 
