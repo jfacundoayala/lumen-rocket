@@ -933,6 +933,35 @@ fn ganar_no_envia_nada_a_la_tesoreria() {
 }
 
 #[test]
+fn pago_y_tope_avisan_el_desborde() {
+    assert_eq!(juego::pago(10 * XLM, 300), Some(30 * XLM));
+    assert_eq!(juego::pago(i128::MAX, 200), None);
+    assert_eq!(
+        juego::apuesta_max_por_banca(1_000 * XLM, 1_000),
+        Some(5 * XLM)
+    );
+    assert_eq!(juego::apuesta_max_por_banca(i128::MAX, 200), None);
+}
+
+#[test]
+fn una_banca_que_no_entra_en_la_cuenta_da_desborde() {
+    // Imposible con XLM real, pero el error tiene que ser propio y no un panic genérico.
+    let j = preparar();
+    let enorme = i128::MAX / 4;
+    StellarAssetClient::new(&j.env, &j.token.address).mint(&j.admin, &enorme);
+    j.rocket.depositar_banca(&j.admin, &enorme);
+    let p = jugador(&j, 100);
+    assert_eq!(
+        j.rocket.try_cargar(&p, &XLM, &200, &false),
+        Err(Ok(err(Error::Desborde)))
+    );
+    assert_eq!(
+        j.rocket.try_apuesta_max(&200),
+        Err(Ok(err(Error::Desborde)))
+    );
+}
+
+#[test]
 fn ganancia_de_respeta_reserva_y_monto_perdido() {
     assert_eq!(juego::ganancia_de(10, 1_000, 995), 5);
     assert_eq!(juego::ganancia_de(10, 1_000, 900), 10);

@@ -86,8 +86,12 @@ impl LumenRocket {
         // El tope se mide contra la banca libre, sin los premios ya reservados.
         let tk = token::Client::new(&env, &config.token);
         let comprometido = almacen::comprometido(&env);
-        let libre = tk.balance(&env.current_contract_address()) - comprometido;
-        if apuesta > juego::apuesta_max_por_banca(libre, salida_x100) {
+        let libre = sin_desborde(
+            &env,
+            tk.balance(&env.current_contract_address())
+                .checked_sub(comprometido),
+        );
+        if apuesta > sin_desborde(&env, juego::apuesta_max_por_banca(libre, salida_x100)) {
             panic_with_error!(&env, Error::BancaInsuficiente);
         }
         if escudo {
@@ -98,7 +102,8 @@ impl LumenRocket {
         }
         tk.transfer(&jugador, env.current_contract_address(), &apuesta);
         // El premio posible queda reservado hasta que el lanzamiento se cierre.
-        almacen::guardar_comprometido(&env, comprometido + juego::pago(apuesta, salida_x100));
+        let premio = sin_desborde(&env, juego::pago(apuesta, salida_x100));
+        almacen::guardar_comprometido(&env, sin_desborde(&env, comprometido.checked_add(premio)));
 
         let vence_en = env.ledger().sequence() + almacen::VENTANA_LANZAMIENTO;
         let lanzamiento = Lanzamiento {
@@ -188,7 +193,10 @@ impl LumenRocket {
         }
         let tk = token::Client::new(&env, &config.token);
         let piso = piso_de_banca(&env, &config);
-        if monto > tk.balance(&env.current_contract_address()) - piso {
+        let disponible = tk
+            .balance(&env.current_contract_address())
+            .checked_sub(piso);
+        if monto > sin_desborde(&env, disponible) {
             panic_with_error!(&env, Error::RetiroSobreReserva);
         }
         tk.transfer(&env.current_contract_address(), &a, &monto);
@@ -245,8 +253,8 @@ impl LumenRocket {
         let config = almacen::config(&env);
         let banca =
             token::Client::new(&env, &config.token).balance(&env.current_contract_address());
-        let libre = banca - almacen::comprometido(&env);
-        let por_banca = juego::apuesta_max_por_banca(libre, salida_x100);
+        let libre = sin_desborde(&env, banca.checked_sub(almacen::comprometido(&env)));
+        let por_banca = sin_desborde(&env, juego::apuesta_max_por_banca(libre, salida_x100));
         if por_banca < config.reglas.apuesta_max {
             por_banca
         } else {
@@ -310,8 +318,9 @@ fn cerrar_vuelo(env: &Env, jugador: &Address, l: &Lanzamiento, evaporado: bool) 
     let config = almacen::config(env);
     let tk = token::Client::new(env, &config.token);
     // El vuelo se cierra y su premio deja de estar reservado.
-    let premio = juego::pago(l.apuesta, l.salida_x100);
-    almacen::guardar_comprometido(env, almacen::comprometido(env) - premio);
+    let premio = sin_desborde(env, juego::pago(l.apuesta, l.salida_x100));
+    let comprometido = almacen::comprometido(env).checked_sub(premio);
+    almacen::guardar_comprometido(env, sin_desborde(env, comprometido));
     let mut pago = 0;
     if gano {
         // El premio estuvo reservado desde la carga, así que la banca lo cubre entero.
@@ -323,7 +332,7 @@ fn cerrar_vuelo(env: &Env, jugador: &Address, l: &Lanzamiento, evaporado: bool) 
         let monto = juego::ganancia_de(l.apuesta, banca, piso_de_banca(env, &config));
         if monto > 0 {
             tk.transfer(&env.current_contract_address(), &config.tesoreria, &monto);
-            let total = almacen::ganancia_total(env) + monto;
+            let total = sin_desborde(env, almacen::ganancia_total(env).checked_add(monto));
             almacen::guardar_ganancia_total(env, total);
             eventos::Ganancia { monto, total }.publish(env);
         }
@@ -401,6 +410,15 @@ fn cerrar_vuelo(env: &Env, jugador: &Address, l: &Lanzamiento, evaporado: bool) 
 /// sea mayor. La reserva ya está para pagar premios, así que no se suman.
 fn piso_de_banca(env: &Env, config: &Config) -> i128 {
     config.reglas.reserva.max(almacen::comprometido(env))
+}
+
+/// Una cuenta de montos que no entra en un i128 corta con `Desborde`, un error
+/// propio, en vez de un panic genérico.
+fn sin_desborde(env: &Env, valor: Option<i128>) -> i128 {
+    match valor {
+        Some(v) => v,
+        None => panic_with_error!(env, Error::Desborde),
+    }
 }
 
 fn validar_reglas(env: &Env, r: &Reglas) {

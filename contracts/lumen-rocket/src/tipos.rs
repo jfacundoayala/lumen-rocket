@@ -31,6 +31,8 @@ pub enum Error {
     ReservaEnBaja = 12,
     /// El lanzamiento todavía está dentro de sus 15 minutos y no se puede cerrar.
     LanzamientoVigente = 13,
+    /// Una cuenta de montos no entra en un i128 (montos imposibles en la práctica).
+    Desborde = 14,
 }
 
 /// Reglas económicas del juego. Las fija el constructor y solo el admin las cambia.
