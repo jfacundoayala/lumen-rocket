@@ -138,6 +138,24 @@ impl LumenRocket {
         resultado
     }
 
+    /// Cierra como evaporado un lanzamiento que ya venció. No pide firma porque el
+    /// resultado ya no depende de nadie: pasados los 15 minutos el combustible se
+    /// perdió y despegar daría lo mismo. Así un lanzamiento abandonado corta la
+    /// racha, suma al perfil y manda su ganancia a la tesorería sin esperar al jugador.
+    pub fn cerrar_vencido(env: Env, jugador: Address) -> Resultado {
+        let lanzamiento = match almacen::lanzamiento(&env, &jugador) {
+            Some(l) => l,
+            None => panic_with_error!(&env, Error::SinLanzamiento),
+        };
+        if env.ledger().sequence() <= lanzamiento.vence_en {
+            panic_with_error!(&env, Error::LanzamientoVigente);
+        }
+        almacen::borrar_lanzamiento(&env, &jugador);
+        let resultado = cerrar_vuelo(&env, &jugador, &lanzamiento, true);
+        almacen::extender_instancia(&env);
+        resultado
+    }
+
     // ---------- Banca ----------
 
     /// Cualquiera puede sumar XLM a la banca.

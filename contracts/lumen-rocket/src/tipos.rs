@@ -29,6 +29,8 @@ pub enum Error {
     RetiroSobreReserva = 11,
     /// La reserva solo puede subir.
     ReservaEnBaja = 12,
+    /// El lanzamiento todavía está dentro de sus 15 minutos y no se puede cerrar.
+    LanzamientoVigente = 13,
 }
 
 /// Reglas económicas del juego. Las fija el constructor y solo el admin las cambia.
@@ -56,7 +58,7 @@ pub struct Config {
     pub reglas: Reglas,
 }
 
-/// Lanzamiento cargado y todavía sin despegar (almacenamiento temporal).
+/// Lanzamiento cargado y todavía sin despegar (almacenamiento persistente).
 /// Ninguna función pública devuelve `explosion_x100` antes de despegar. Queda en el
 /// ledger, pero leerlo no sirve porque apuesta y salida ya están fijadas.
 #[contracttype]

@@ -99,7 +99,7 @@ fn forzar_explosion(j: &Juego, quien: &Address, explosion_x100: u32) {
         l.explosion_x100 = explosion_x100;
         j.env
             .storage()
-            .temporary()
+            .persistent()
             .set(&ClaveJugador::Lanzamiento(quien.clone()), &l);
     });
 }
@@ -368,17 +368,18 @@ fn ttl_de_cada_dato() {
     j.rocket.cargar(&p, &XLM, &200, &false);
     j.env.as_contract(&j.rocket.address, || {
         let st = j.env.storage();
-        assert_eq!(
-            st.temporary()
-                .get_ttl(&ClaveJugador::Lanzamiento(p.clone())),
-            TTL_LANZAMIENTO
+        // Persistente: vive al menos la ventana + 1 h (la red puede darle más).
+        assert!(
+            st.persistent()
+                .get_ttl(&ClaveJugador::Lanzamiento(p.clone()))
+                >= TTL_LANZAMIENTO
         );
         assert_eq!(st.instance().get_ttl(), 30 * LEDGERS_DIA);
     });
     despegar(&j, &p);
     j.env.as_contract(&j.rocket.address, || {
         let st = j.env.storage();
-        assert!(!st.temporary().has(&ClaveJugador::Lanzamiento(p.clone()))); // se borra al despegar
+        assert!(!st.persistent().has(&ClaveJugador::Lanzamiento(p.clone()))); // se borra al despegar
         assert_eq!(
             st.temporary().get_ttl(&ClaveJugador::Racha(p.clone())),
             TTL_RACHA
@@ -421,7 +422,7 @@ fn extender_el_ttl_no_salva_un_lanzamiento_vencido() {
     let p = jugador(&j, 100);
     j.rocket.cargar(&p, &XLM, &200, &false);
     j.env.as_contract(&j.rocket.address, || {
-        j.env.storage().temporary().extend_ttl(
+        j.env.storage().persistent().extend_ttl(
             &ClaveJugador::Lanzamiento(p.clone()),
             100_000,
             100_000,
@@ -442,16 +443,67 @@ fn un_lanzamiento_vencido_se_cierra_solo_al_cargar_otro() {
 }
 
 #[test]
-fn cuando_vence_el_ttl_el_lanzamiento_desaparece() {
+fn pasado_el_ttl_el_lanzamiento_se_archiva_pero_no_desaparece() {
     let j = preparar();
     let p = jugador(&j, 100);
     j.rocket.cargar(&p, &XLM, &200, &false);
     avanzar(&j, TTL_LANZAMIENTO + 1);
+    assert!(j.rocket.lanzamiento(&p).is_some());
+    let r = despegar(&j, &p);
+    assert!(r.evaporado && !r.gano);
     assert_eq!(j.rocket.lanzamiento(&p), None);
+}
+
+#[test]
+fn no_despegar_y_esperar_el_ttl_igual_corta_la_racha() {
+    // El jugador lee del ledger que va a perder, no despega y espera a que el
+    // TTL pase. Antes el lanzamiento se borraba y la derrota nunca contaba.
+    let j = preparar();
+    let p = jugador(&j, 100);
+    ganar_x2(&j, &p);
+    ganar_x2(&j, &p);
+    j.rocket.cargar(&p, &XLM, &200, &false);
+    forzar_explosion(&j, &p, 120);
+    avanzar(&j, TTL_LANZAMIENTO + 1);
+    j.rocket.cargar(&p, &XLM, &200, &false); // cierra el viejo como evaporado
+    let perfil = j.rocket.perfil(&p);
+    assert_eq!((perfil.vuelos, perfil.evaporados), (3, 1));
+    forzar_explosion(&j, &p, 400);
+    assert_eq!(despegar(&j, &p).racha, 1);
+}
+
+#[test]
+fn cualquiera_puede_cerrar_un_lanzamiento_vencido() {
+    let j = preparar();
+    let p = jugador(&j, 100);
+    ganar_x2(&j, &p);
+    j.rocket.cargar(&p, &(10 * XLM), &200, &false);
+    avanzar(&j, VENTANA_LANZAMIENTO + 1);
+    // Sin ninguna firma: el resultado ya está decidido.
+    j.env.mock_auths(&[]);
+    let r = j.rocket.cerrar_vencido(&p);
+    assert!(r.evaporado && !r.gano && r.racha == 0);
+    assert_eq!(j.rocket.lanzamiento(&p), None);
+    assert_eq!(j.rocket.perfil(&p).evaporados, 1);
+    assert_eq!(j.token.balance(&j.tesoreria), 9 * XLM); // 10 perdidos, 1 rellena la reserva
+}
+
+#[test]
+fn no_se_puede_cerrar_un_lanzamiento_vigente() {
+    let j = preparar();
+    let p = jugador(&j, 100);
     assert_eq!(
-        j.rocket.try_despegar(&p),
+        j.rocket.try_cerrar_vencido(&p),
         Err(Ok(err(Error::SinLanzamiento)))
     );
+    j.rocket.cargar(&p, &XLM, &200, &false);
+    avanzar(&j, VENTANA_LANZAMIENTO);
+    assert_eq!(
+        j.rocket.try_cerrar_vencido(&p),
+        Err(Ok(err(Error::LanzamientoVigente)))
+    );
+    avanzar(&j, 1);
+    assert!(j.rocket.cerrar_vencido(&p).evaporado);
 }
 
 #[test]
