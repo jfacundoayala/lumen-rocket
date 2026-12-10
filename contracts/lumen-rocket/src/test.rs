@@ -4,10 +4,10 @@ extern crate std;
 use soroban_sdk::{
     testutils::{
         storage::{Instance as _, Persistent as _, Temporary as _},
-        Address as _, Ledger,
+        Address as _, Ledger, MockAuth, MockAuthInvoke,
     },
     token::{StellarAssetClient, TokenClient},
-    Address, Env,
+    Address, Env, IntoVal, Val,
 };
 
 use crate::almacen::{
@@ -106,6 +106,19 @@ fn forzar_explosion(j: &Juego, quien: &Address, explosion_x100: u32) {
             .persistent()
             .set(&ClaveJugador::Lanzamiento(quien.clone()), &l);
     });
+}
+
+/// Desde acá solo vale la firma de `quien` para esa llamada (ya no `mock_all_auths`).
+fn firma_de(j: &Juego, quien: &Address, fn_name: &str, args: soroban_sdk::Vec<Val>) {
+    j.env.mock_auths(&[MockAuth {
+        address: quien,
+        invoke: &MockAuthInvoke {
+            contract: &j.rocket.address,
+            fn_name,
+            args,
+            sub_invokes: &[],
+        },
+    }]);
 }
 
 fn avanzar(j: &Juego, ledgers: u32) {
@@ -673,6 +686,79 @@ fn cargar_pide_firma_del_jugador() {
     let p = jugador(&j, 100);
     j.rocket.cargar(&p, &XLM, &200, &false);
     assert_eq!(j.env.auths()[0].0, p);
+}
+
+// ---------- Firmas: un tercero no puede actuar por otro ----------
+
+#[test]
+fn con_la_firma_del_admin_el_retiro_pasa() {
+    // Control: `firma_de` arma una firma válida, así los rechazos de abajo
+    // vienen del firmante equivocado y no de una firma mal armada.
+    let j = preparar();
+    let p = jugador(&j, 100);
+    j.rocket.depositar_banca(&p, &(10 * XLM));
+    let destino = Address::generate(&j.env);
+    let args = (destino.clone(), XLM).into_val(&j.env);
+    firma_de(&j, &j.admin, "retirar_banca", args);
+    j.rocket.retirar_banca(&destino, &XLM);
+    assert_eq!(j.token.balance(&destino), XLM);
+}
+
+#[test]
+#[should_panic(expected = "Error(Auth, InvalidAction)")]
+fn un_tercero_no_puede_retirar_la_banca() {
+    let j = preparar();
+    let p = jugador(&j, 100);
+    j.rocket.depositar_banca(&p, &(10 * XLM));
+    let intruso = Address::generate(&j.env);
+    let args = (intruso.clone(), XLM).into_val(&j.env);
+    firma_de(&j, &intruso, "retirar_banca", args);
+    j.rocket.retirar_banca(&intruso, &XLM);
+}
+
+#[test]
+#[should_panic(expected = "Error(Auth, InvalidAction)")]
+fn un_tercero_no_puede_cambiar_las_reglas() {
+    let j = preparar();
+    let intruso = Address::generate(&j.env);
+    let mut r = reglas_base();
+    r.ventaja_pct = 20;
+    firma_de(&j, &intruso, "set_reglas", (r.clone(),).into_val(&j.env));
+    j.rocket.set_reglas(&r);
+}
+
+#[test]
+#[should_panic(expected = "Error(Auth, InvalidAction)")]
+fn nadie_puede_cargar_con_la_plata_de_otro_jugador() {
+    let j = preparar();
+    let p = jugador(&j, 100);
+    let intruso = Address::generate(&j.env);
+    let args = (p.clone(), XLM, 200u32, false).into_val(&j.env);
+    firma_de(&j, &intruso, "cargar", args);
+    j.rocket.cargar(&p, &XLM, &200, &false);
+}
+
+#[test]
+#[should_panic(expected = "Error(Auth, InvalidAction)")]
+fn nadie_puede_despegar_por_otro_jugador() {
+    let j = preparar();
+    let p = jugador(&j, 100);
+    j.rocket.cargar(&p, &XLM, &200, &false);
+    avanzar(&j, 1);
+    let intruso = Address::generate(&j.env);
+    firma_de(&j, &intruso, "despegar", (p.clone(),).into_val(&j.env));
+    j.rocket.despegar(&p);
+}
+
+#[test]
+#[should_panic(expected = "Error(Auth, InvalidAction)")]
+fn nadie_puede_depositar_con_la_plata_de_otro() {
+    let j = preparar();
+    let p = jugador(&j, 100);
+    let intruso = Address::generate(&j.env);
+    let args = (p.clone(), XLM).into_val(&j.env);
+    firma_de(&j, &intruso, "depositar_banca", args);
+    j.rocket.depositar_banca(&p, &XLM);
 }
 
 // ---------- Escudo diario ----------
