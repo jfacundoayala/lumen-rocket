@@ -139,6 +139,8 @@ pub enum ClaveGlobal {
     Ultimos,
     /// Total enviado a la tesorería desde el despliegue.
     Ganancia,
+    /// Suma de los premios posibles de los lanzamientos sin cerrar.
+    Comprometido,
 }
 
 /// Ranking de una semana (almacenamiento temporal, se borra solo).

@@ -49,6 +49,10 @@ fn preparar() -> Juego<'static> {
 
 /// Despliega el juego con una banca igual a la reserva.
 fn preparar_con(banca: i128) -> Juego<'static> {
+    preparar_con_reserva(banca, banca)
+}
+
+fn preparar_con_reserva(banca: i128, reserva: i128) -> Juego<'static> {
     let env = Env::default();
     env.mock_all_auths();
     env.ledger().with_mut(|li| {
@@ -68,7 +72,7 @@ fn preparar_con(banca: i128) -> Juego<'static> {
             token_id.clone(),
             tesoreria.clone(),
             Reglas {
-                reserva: banca,
+                reserva,
                 ..reglas_base()
             },
         ),
@@ -306,6 +310,79 @@ fn el_lanzamiento_publico_no_revela_la_explosion() {
         (l.apuesta, l.salida_x100, l.vence_en),
         (2 * XLM, 500, vence)
     );
+}
+
+// ---------- Premios reservados ----------
+
+#[test]
+fn los_premios_pendientes_achican_el_tope_de_apuesta() {
+    let j = preparar();
+    let a = jugador(&j, 100);
+    let b = jugador(&j, 100);
+    j.rocket.cargar(&a, &(10 * XLM), &5_000, &false);
+    assert_eq!(j.rocket.comprometido(), 500 * XLM);
+    // Banca 10.010 con 500 reservados → 9.510 libres → premio máximo 475,5 → a x50, 9,51 XLM.
+    assert_eq!(j.rocket.apuesta_max(&5_000), 951 * XLM / 100);
+    assert_eq!(
+        j.rocket.try_cargar(&b, &(10 * XLM), &5_000, &false),
+        Err(Ok(err(Error::BancaInsuficiente)))
+    );
+}
+
+#[test]
+fn muchos_jugadores_a_la_vez_cobran_su_premio_entero() {
+    // Sin reserva, cada uno carga lo máximo que acepta el contrato y todos ganan.
+    // Antes el tope se medía contra la banca entera y los últimos cobraban menos.
+    let j = preparar_con_reserva(1_000 * XLM, 0);
+    let mut cargados = std::vec::Vec::new();
+    for _ in 0..40 {
+        let apuesta = j.rocket.apuesta_max(&200);
+        if apuesta < XLM {
+            break;
+        }
+        let p = jugador(&j, 100);
+        j.rocket.cargar(&p, &apuesta, &200, &false);
+        forzar_explosion(&j, &p, 200);
+        cargados.push((p, apuesta));
+    }
+    assert!(cargados.len() >= 30);
+    avanzar(&j, 1);
+    for (p, apuesta) in cargados.iter() {
+        assert_eq!(j.rocket.despegar(p).pago, 2 * apuesta);
+    }
+    assert_eq!(j.rocket.comprometido(), 0);
+}
+
+#[test]
+fn el_admin_no_puede_retirar_premios_reservados() {
+    // Con reserva 0, antes el admin podía vaciar la banca con un premio pendiente.
+    let j = preparar_con_reserva(1_000 * XLM, 0);
+    let p = jugador(&j, 100);
+    j.rocket.cargar(&p, &XLM, &5_000, &false); // premio posible de 50 XLM
+    let destino = Address::generate(&j.env);
+    assert_eq!(
+        j.rocket.try_retirar_banca(&destino, &(952 * XLM)),
+        Err(Ok(err(Error::RetiroSobreReserva)))
+    );
+    j.rocket.retirar_banca(&destino, &(951 * XLM));
+    forzar_explosion(&j, &p, 5_000);
+    assert_eq!(despegar(&j, &p).pago, 50 * XLM);
+    assert_eq!(j.rocket.banca(), 0);
+}
+
+#[test]
+fn cerrar_un_vuelo_libera_su_premio() {
+    let j = preparar();
+    let p = jugador(&j, 100);
+    j.rocket.cargar(&p, &(10 * XLM), &300, &false);
+    assert_eq!(j.rocket.comprometido(), 30 * XLM);
+    forzar_explosion(&j, &p, 150);
+    despegar(&j, &p);
+    assert_eq!(j.rocket.comprometido(), 0);
+    j.rocket.cargar(&p, &(10 * XLM), &300, &false);
+    avanzar(&j, VENTANA_LANZAMIENTO + 1);
+    j.rocket.cerrar_vencido(&p);
+    assert_eq!(j.rocket.comprometido(), 0);
 }
 
 // ---------- Racha y Top 10 ----------

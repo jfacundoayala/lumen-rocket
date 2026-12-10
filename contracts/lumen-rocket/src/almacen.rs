@@ -43,7 +43,8 @@ pub const LEDGERS_SEMANA: u32 = 7 * LEDGERS_DIA;
 pub const PERFIL_UMBRAL: u32 = 29 * LEDGERS_DIA;
 pub const PERFIL_EXTENDER_A: u32 = 30 * LEDGERS_DIA;
 
-/// Instancia (config, ganancia acumulada, top 10, últimos vuelos y el código del contrato).
+/// Instancia (config, ganancia acumulada, premios reservados, top 10, últimos vuelos
+/// y el código del contrato).
 pub const INSTANCIA_UMBRAL: u32 = 29 * LEDGERS_DIA;
 pub const INSTANCIA_EXTENDER_A: u32 = 30 * LEDGERS_DIA;
 
@@ -69,6 +70,21 @@ pub fn ganancia_total(env: &Env) -> i128 {
 
 pub fn guardar_ganancia_total(env: &Env, total: i128) {
     env.storage().instance().set(&ClaveGlobal::Ganancia, &total);
+}
+
+/// Premios reservados para los lanzamientos sin cerrar. Esa parte de la banca ya
+/// tiene dueño: no cuenta para el tope de apuesta ni se puede retirar.
+pub fn comprometido(env: &Env) -> i128 {
+    env.storage()
+        .instance()
+        .get(&ClaveGlobal::Comprometido)
+        .unwrap_or(0)
+}
+
+pub fn guardar_comprometido(env: &Env, monto: i128) {
+    env.storage()
+        .instance()
+        .set(&ClaveGlobal::Comprometido, &monto);
 }
 
 pub fn guardar_config(env: &Env, config: &Config) {
