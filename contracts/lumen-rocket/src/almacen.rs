@@ -17,8 +17,9 @@ pub const LEDGERS_HORA: u32 = 720;
 
 /// Ventana para despegar de 15 minutos (regla del juego).
 pub const VENTANA_LANZAMIENTO: u32 = 180;
-/// TTL del lanzamiento, la ventana + 1 hora de margen para que el jugador
-/// todavía vea "se evaporó". Después se borra solo.
+/// TTL mínimo del lanzamiento, la ventana + 1 hora de margen. Es persistente, así
+/// que la red le da al menos su mínimo para persistentes. Pasado el TTL se archiva,
+/// no se borra, y se restaura solo cuando el contrato lo cierra.
 pub const TTL_LANZAMIENTO: u32 = VENTANA_LANZAMIENTO + LEDGERS_HORA;
 
 /// La racha se apaga si no juegas en 24 h (regla del juego).
@@ -42,7 +43,8 @@ pub const LEDGERS_SEMANA: u32 = 7 * LEDGERS_DIA;
 pub const PERFIL_UMBRAL: u32 = 29 * LEDGERS_DIA;
 pub const PERFIL_EXTENDER_A: u32 = 30 * LEDGERS_DIA;
 
-/// Instancia (config, ganancia acumulada, top 10, últimos vuelos y el código del contrato).
+/// Instancia (config, ganancia acumulada, premios reservados, top 10, últimos vuelos
+/// y el código del contrato).
 pub const INSTANCIA_UMBRAL: u32 = 29 * LEDGERS_DIA;
 pub const INSTANCIA_EXTENDER_A: u32 = 30 * LEDGERS_DIA;
 
@@ -68,6 +70,21 @@ pub fn ganancia_total(env: &Env) -> i128 {
 
 pub fn guardar_ganancia_total(env: &Env, total: i128) {
     env.storage().instance().set(&ClaveGlobal::Ganancia, &total);
+}
+
+/// Premios reservados para los lanzamientos sin cerrar. Esa parte de la banca ya
+/// tiene dueño: no cuenta para el tope de apuesta ni se puede retirar.
+pub fn comprometido(env: &Env) -> i128 {
+    env.storage()
+        .instance()
+        .get(&ClaveGlobal::Comprometido)
+        .unwrap_or(0)
+}
+
+pub fn guardar_comprometido(env: &Env, monto: i128) {
+    env.storage()
+        .instance()
+        .set(&ClaveGlobal::Comprometido, &monto);
 }
 
 pub fn guardar_config(env: &Env, config: &Config) {
@@ -96,26 +113,33 @@ pub fn guardar_ultimos(env: &Env, ultimos: &Vec<u32>) {
     env.storage().instance().set(&ClaveGlobal::Ultimos, ultimos);
 }
 
-// ---------- Lanzamiento pendiente (temporal) ----------
+// ---------- Lanzamiento pendiente (persistente) ----------
+//
+// Dura 15 minutos pero es persistente. Guarda una apuesta cobrada y un resultado
+// que todavía no se registró, y eso no puede desaparecer sin cerrarse. Si fuera
+// temporal, un jugador que ve en el ledger que va a perder podría no despegar,
+// esperar a que la red lo borre y conservar su racha. Persistente, la red lo
+// archiva y el contrato lo cierra como evaporado en la próxima carga o con
+// `cerrar_vencido`. El contrato es quien lo borra, siempre.
 
 pub fn lanzamiento(env: &Env, jugador: &Address) -> Option<Lanzamiento> {
     env.storage()
-        .temporary()
+        .persistent()
         .get(&ClaveJugador::Lanzamiento(jugador.clone()))
 }
 
 pub fn guardar_lanzamiento(env: &Env, jugador: &Address, l: &Lanzamiento) {
     let clave = ClaveJugador::Lanzamiento(jugador.clone());
-    env.storage().temporary().set(&clave, l);
+    env.storage().persistent().set(&clave, l);
     // TTL fijo desde la carga, no se vuelve a extender nunca.
     env.storage()
-        .temporary()
+        .persistent()
         .extend_ttl(&clave, TTL_LANZAMIENTO, TTL_LANZAMIENTO);
 }
 
 pub fn borrar_lanzamiento(env: &Env, jugador: &Address) {
     env.storage()
-        .temporary()
+        .persistent()
         .remove(&ClaveJugador::Lanzamiento(jugador.clone()));
 }
 

@@ -154,6 +154,9 @@ const ERRORES: Record<number, string> = {
   10: "El combustible todavía se está cargando. Prueba de nuevo en unos segundos.",
   11: "Ese retiro tocaría la reserva para premios.",
   12: "La reserva solo puede subir.",
+  13: "Tu combustible todavía está vigente. Despega antes de que se evapore.",
+  14: "La cuenta de montos no entra en el contrato.",
+  15: "No se puede retirar hacia el propio contrato.",
 };
 
 export function mensajeDeError(e: unknown): string {
@@ -197,6 +200,8 @@ export const lectura = {
   saldoXlm: (quien: string) => leer<bigint>(XLM_ID, "balance", arg.direccion(quien)),
   config: () => leer<Config>(CONTRACT_ID, "config"),
   banca: () => leer<bigint>(CONTRACT_ID, "banca"),
+  // Un contrato desplegado antes de la reserva de premios no tiene esta función y no reserva nada.
+  comprometido: () => leer<bigint>(CONTRACT_ID, "comprometido").catch(() => 0n),
   gananciaTotal: () => leer<bigint>(CONTRACT_ID, "ganancia_total"),
   escudo: (quien: string) => leer<number>(CONTRACT_ID, "escudo", arg.direccion(quien)),
   topSemana: (atras: number) => leer<Semana>(CONTRACT_ID, "top_semana", arg.u32(atras)),
@@ -239,7 +244,7 @@ export async function ttlsEnRed(quien: string | undefined, semana: number | unde
       ["perfil", claveContrato(variante("Perfil", yo), "persistent")],
       ["racha", claveContrato(variante("Racha", yo), "temporary")],
       ["escudo", claveContrato(variante("Escudo", yo), "temporary")],
-      ["lanzamiento", claveContrato(variante("Lanzamiento", yo), "temporary")],
+      ["lanzamiento", claveContrato(variante("Lanzamiento", yo), "persistent")],
     );
   }
   const { entries } = await server.getLedgerEntries(...claves.map(([, k]) => k));

@@ -4,10 +4,10 @@ extern crate std;
 use soroban_sdk::{
     testutils::{
         storage::{Instance as _, Persistent as _, Temporary as _},
-        Address as _, Ledger,
+        Address as _, Ledger, MockAuth, MockAuthInvoke,
     },
     token::{StellarAssetClient, TokenClient},
-    Address, Env,
+    Address, Env, IntoVal, Val,
 };
 
 use crate::almacen::{
@@ -49,6 +49,10 @@ fn preparar() -> Juego<'static> {
 
 /// Despliega el juego con una banca igual a la reserva.
 fn preparar_con(banca: i128) -> Juego<'static> {
+    preparar_con_reserva(banca, banca)
+}
+
+fn preparar_con_reserva(banca: i128, reserva: i128) -> Juego<'static> {
     let env = Env::default();
     env.mock_all_auths();
     env.ledger().with_mut(|li| {
@@ -68,7 +72,7 @@ fn preparar_con(banca: i128) -> Juego<'static> {
             token_id.clone(),
             tesoreria.clone(),
             Reglas {
-                reserva: banca,
+                reserva,
                 ..reglas_base()
             },
         ),
@@ -99,9 +103,22 @@ fn forzar_explosion(j: &Juego, quien: &Address, explosion_x100: u32) {
         l.explosion_x100 = explosion_x100;
         j.env
             .storage()
-            .temporary()
+            .persistent()
             .set(&ClaveJugador::Lanzamiento(quien.clone()), &l);
     });
+}
+
+/// Desde acá solo vale la firma de `quien` para esa llamada (ya no `mock_all_auths`).
+fn firma_de(j: &Juego, quien: &Address, fn_name: &str, args: soroban_sdk::Vec<Val>) {
+    j.env.mock_auths(&[MockAuth {
+        address: quien,
+        invoke: &MockAuthInvoke {
+            contract: &j.rocket.address,
+            fn_name,
+            args,
+            sub_invokes: &[],
+        },
+    }]);
 }
 
 fn avanzar(j: &Juego, ledgers: u32) {
@@ -308,6 +325,79 @@ fn el_lanzamiento_publico_no_revela_la_explosion() {
     );
 }
 
+// ---------- Premios reservados ----------
+
+#[test]
+fn los_premios_pendientes_achican_el_tope_de_apuesta() {
+    let j = preparar();
+    let a = jugador(&j, 100);
+    let b = jugador(&j, 100);
+    j.rocket.cargar(&a, &(10 * XLM), &5_000, &false);
+    assert_eq!(j.rocket.comprometido(), 500 * XLM);
+    // Banca 10.010 con 500 reservados → 9.510 libres → premio máximo 475,5 → a x50, 9,51 XLM.
+    assert_eq!(j.rocket.apuesta_max(&5_000), 951 * XLM / 100);
+    assert_eq!(
+        j.rocket.try_cargar(&b, &(10 * XLM), &5_000, &false),
+        Err(Ok(err(Error::BancaInsuficiente)))
+    );
+}
+
+#[test]
+fn muchos_jugadores_a_la_vez_cobran_su_premio_entero() {
+    // Sin reserva, cada uno carga lo máximo que acepta el contrato y todos ganan.
+    // Antes el tope se medía contra la banca entera y los últimos cobraban menos.
+    let j = preparar_con_reserva(1_000 * XLM, 0);
+    let mut cargados = std::vec::Vec::new();
+    for _ in 0..40 {
+        let apuesta = j.rocket.apuesta_max(&200);
+        if apuesta < XLM {
+            break;
+        }
+        let p = jugador(&j, 100);
+        j.rocket.cargar(&p, &apuesta, &200, &false);
+        forzar_explosion(&j, &p, 200);
+        cargados.push((p, apuesta));
+    }
+    assert!(cargados.len() >= 30);
+    avanzar(&j, 1);
+    for (p, apuesta) in cargados.iter() {
+        assert_eq!(j.rocket.despegar(p).pago, 2 * apuesta);
+    }
+    assert_eq!(j.rocket.comprometido(), 0);
+}
+
+#[test]
+fn el_admin_no_puede_retirar_premios_reservados() {
+    // Con reserva 0, antes el admin podía vaciar la banca con un premio pendiente.
+    let j = preparar_con_reserva(1_000 * XLM, 0);
+    let p = jugador(&j, 100);
+    j.rocket.cargar(&p, &XLM, &5_000, &false); // premio posible de 50 XLM
+    let destino = Address::generate(&j.env);
+    assert_eq!(
+        j.rocket.try_retirar_banca(&destino, &(952 * XLM)),
+        Err(Ok(err(Error::RetiroSobreReserva)))
+    );
+    j.rocket.retirar_banca(&destino, &(951 * XLM));
+    forzar_explosion(&j, &p, 5_000);
+    assert_eq!(despegar(&j, &p).pago, 50 * XLM);
+    assert_eq!(j.rocket.banca(), 0);
+}
+
+#[test]
+fn cerrar_un_vuelo_libera_su_premio() {
+    let j = preparar();
+    let p = jugador(&j, 100);
+    j.rocket.cargar(&p, &(10 * XLM), &300, &false);
+    assert_eq!(j.rocket.comprometido(), 30 * XLM);
+    forzar_explosion(&j, &p, 150);
+    despegar(&j, &p);
+    assert_eq!(j.rocket.comprometido(), 0);
+    j.rocket.cargar(&p, &(10 * XLM), &300, &false);
+    avanzar(&j, VENTANA_LANZAMIENTO + 1);
+    j.rocket.cerrar_vencido(&p);
+    assert_eq!(j.rocket.comprometido(), 0);
+}
+
 // ---------- Racha y Top 10 ----------
 
 #[test]
@@ -368,17 +458,18 @@ fn ttl_de_cada_dato() {
     j.rocket.cargar(&p, &XLM, &200, &false);
     j.env.as_contract(&j.rocket.address, || {
         let st = j.env.storage();
-        assert_eq!(
-            st.temporary()
-                .get_ttl(&ClaveJugador::Lanzamiento(p.clone())),
-            TTL_LANZAMIENTO
+        // Persistente: vive al menos la ventana + 1 h (la red puede darle más).
+        assert!(
+            st.persistent()
+                .get_ttl(&ClaveJugador::Lanzamiento(p.clone()))
+                >= TTL_LANZAMIENTO
         );
         assert_eq!(st.instance().get_ttl(), 30 * LEDGERS_DIA);
     });
     despegar(&j, &p);
     j.env.as_contract(&j.rocket.address, || {
         let st = j.env.storage();
-        assert!(!st.temporary().has(&ClaveJugador::Lanzamiento(p.clone()))); // se borra al despegar
+        assert!(!st.persistent().has(&ClaveJugador::Lanzamiento(p.clone()))); // se borra al despegar
         assert_eq!(
             st.temporary().get_ttl(&ClaveJugador::Racha(p.clone())),
             TTL_RACHA
@@ -421,7 +512,7 @@ fn extender_el_ttl_no_salva_un_lanzamiento_vencido() {
     let p = jugador(&j, 100);
     j.rocket.cargar(&p, &XLM, &200, &false);
     j.env.as_contract(&j.rocket.address, || {
-        j.env.storage().temporary().extend_ttl(
+        j.env.storage().persistent().extend_ttl(
             &ClaveJugador::Lanzamiento(p.clone()),
             100_000,
             100_000,
@@ -442,16 +533,67 @@ fn un_lanzamiento_vencido_se_cierra_solo_al_cargar_otro() {
 }
 
 #[test]
-fn cuando_vence_el_ttl_el_lanzamiento_desaparece() {
+fn pasado_el_ttl_el_lanzamiento_se_archiva_pero_no_desaparece() {
     let j = preparar();
     let p = jugador(&j, 100);
     j.rocket.cargar(&p, &XLM, &200, &false);
     avanzar(&j, TTL_LANZAMIENTO + 1);
+    assert!(j.rocket.lanzamiento(&p).is_some());
+    let r = despegar(&j, &p);
+    assert!(r.evaporado && !r.gano);
     assert_eq!(j.rocket.lanzamiento(&p), None);
+}
+
+#[test]
+fn no_despegar_y_esperar_el_ttl_igual_corta_la_racha() {
+    // El jugador lee del ledger que va a perder, no despega y espera a que el
+    // TTL pase. Antes el lanzamiento se borraba y la derrota nunca contaba.
+    let j = preparar();
+    let p = jugador(&j, 100);
+    ganar_x2(&j, &p);
+    ganar_x2(&j, &p);
+    j.rocket.cargar(&p, &XLM, &200, &false);
+    forzar_explosion(&j, &p, 120);
+    avanzar(&j, TTL_LANZAMIENTO + 1);
+    j.rocket.cargar(&p, &XLM, &200, &false); // cierra el viejo como evaporado
+    let perfil = j.rocket.perfil(&p);
+    assert_eq!((perfil.vuelos, perfil.evaporados), (3, 1));
+    forzar_explosion(&j, &p, 400);
+    assert_eq!(despegar(&j, &p).racha, 1);
+}
+
+#[test]
+fn cualquiera_puede_cerrar_un_lanzamiento_vencido() {
+    let j = preparar();
+    let p = jugador(&j, 100);
+    ganar_x2(&j, &p);
+    j.rocket.cargar(&p, &(10 * XLM), &200, &false);
+    avanzar(&j, VENTANA_LANZAMIENTO + 1);
+    // Sin ninguna firma: el resultado ya está decidido.
+    j.env.mock_auths(&[]);
+    let r = j.rocket.cerrar_vencido(&p);
+    assert!(r.evaporado && !r.gano && r.racha == 0);
+    assert_eq!(j.rocket.lanzamiento(&p), None);
+    assert_eq!(j.rocket.perfil(&p).evaporados, 1);
+    assert_eq!(j.token.balance(&j.tesoreria), 9 * XLM); // 10 perdidos, 1 rellena la reserva
+}
+
+#[test]
+fn no_se_puede_cerrar_un_lanzamiento_vigente() {
+    let j = preparar();
+    let p = jugador(&j, 100);
     assert_eq!(
-        j.rocket.try_despegar(&p),
+        j.rocket.try_cerrar_vencido(&p),
         Err(Ok(err(Error::SinLanzamiento)))
     );
+    j.rocket.cargar(&p, &XLM, &200, &false);
+    avanzar(&j, VENTANA_LANZAMIENTO);
+    assert_eq!(
+        j.rocket.try_cerrar_vencido(&p),
+        Err(Ok(err(Error::LanzamientoVigente)))
+    );
+    avanzar(&j, 1);
+    assert!(j.rocket.cerrar_vencido(&p).evaporado);
 }
 
 #[test]
@@ -528,11 +670,95 @@ fn el_admin_nunca_toca_la_reserva() {
 }
 
 #[test]
+fn no_se_puede_retirar_hacia_el_propio_contrato() {
+    let j = preparar();
+    let p = jugador(&j, 100);
+    j.rocket.depositar_banca(&p, &(10 * XLM));
+    assert_eq!(
+        j.rocket.try_retirar_banca(&j.rocket.address, &XLM),
+        Err(Ok(err(Error::DestinoInvalido)))
+    );
+}
+
+#[test]
 fn cargar_pide_firma_del_jugador() {
     let j = preparar();
     let p = jugador(&j, 100);
     j.rocket.cargar(&p, &XLM, &200, &false);
     assert_eq!(j.env.auths()[0].0, p);
+}
+
+// ---------- Firmas: un tercero no puede actuar por otro ----------
+
+#[test]
+fn con_la_firma_del_admin_el_retiro_pasa() {
+    // Control: `firma_de` arma una firma válida, así los rechazos de abajo
+    // vienen del firmante equivocado y no de una firma mal armada.
+    let j = preparar();
+    let p = jugador(&j, 100);
+    j.rocket.depositar_banca(&p, &(10 * XLM));
+    let destino = Address::generate(&j.env);
+    let args = (destino.clone(), XLM).into_val(&j.env);
+    firma_de(&j, &j.admin, "retirar_banca", args);
+    j.rocket.retirar_banca(&destino, &XLM);
+    assert_eq!(j.token.balance(&destino), XLM);
+}
+
+#[test]
+#[should_panic(expected = "Error(Auth, InvalidAction)")]
+fn un_tercero_no_puede_retirar_la_banca() {
+    let j = preparar();
+    let p = jugador(&j, 100);
+    j.rocket.depositar_banca(&p, &(10 * XLM));
+    let intruso = Address::generate(&j.env);
+    let args = (intruso.clone(), XLM).into_val(&j.env);
+    firma_de(&j, &intruso, "retirar_banca", args);
+    j.rocket.retirar_banca(&intruso, &XLM);
+}
+
+#[test]
+#[should_panic(expected = "Error(Auth, InvalidAction)")]
+fn un_tercero_no_puede_cambiar_las_reglas() {
+    let j = preparar();
+    let intruso = Address::generate(&j.env);
+    let mut r = reglas_base();
+    r.ventaja_pct = 20;
+    firma_de(&j, &intruso, "set_reglas", (r.clone(),).into_val(&j.env));
+    j.rocket.set_reglas(&r);
+}
+
+#[test]
+#[should_panic(expected = "Error(Auth, InvalidAction)")]
+fn nadie_puede_cargar_con_la_plata_de_otro_jugador() {
+    let j = preparar();
+    let p = jugador(&j, 100);
+    let intruso = Address::generate(&j.env);
+    let args = (p.clone(), XLM, 200u32, false).into_val(&j.env);
+    firma_de(&j, &intruso, "cargar", args);
+    j.rocket.cargar(&p, &XLM, &200, &false);
+}
+
+#[test]
+#[should_panic(expected = "Error(Auth, InvalidAction)")]
+fn nadie_puede_despegar_por_otro_jugador() {
+    let j = preparar();
+    let p = jugador(&j, 100);
+    j.rocket.cargar(&p, &XLM, &200, &false);
+    avanzar(&j, 1);
+    let intruso = Address::generate(&j.env);
+    firma_de(&j, &intruso, "despegar", (p.clone(),).into_val(&j.env));
+    j.rocket.despegar(&p);
+}
+
+#[test]
+#[should_panic(expected = "Error(Auth, InvalidAction)")]
+fn nadie_puede_depositar_con_la_plata_de_otro() {
+    let j = preparar();
+    let p = jugador(&j, 100);
+    let intruso = Address::generate(&j.env);
+    let args = (p.clone(), XLM).into_val(&j.env);
+    firma_de(&j, &intruso, "depositar_banca", args);
+    j.rocket.depositar_banca(&p, &XLM);
 }
 
 // ---------- Escudo diario ----------
@@ -801,6 +1027,35 @@ fn ganar_no_envia_nada_a_la_tesoreria() {
     despegar(&j, &p);
     assert_eq!(j.token.balance(&j.tesoreria), 0);
     assert_eq!(j.rocket.ganancia_total(), 0);
+}
+
+#[test]
+fn pago_y_tope_avisan_el_desborde() {
+    assert_eq!(juego::pago(10 * XLM, 300), Some(30 * XLM));
+    assert_eq!(juego::pago(i128::MAX, 200), None);
+    assert_eq!(
+        juego::apuesta_max_por_banca(1_000 * XLM, 1_000),
+        Some(5 * XLM)
+    );
+    assert_eq!(juego::apuesta_max_por_banca(i128::MAX, 200), None);
+}
+
+#[test]
+fn una_banca_que_no_entra_en_la_cuenta_da_desborde() {
+    // Imposible con XLM real, pero el error tiene que ser propio y no un panic genérico.
+    let j = preparar();
+    let enorme = i128::MAX / 4;
+    StellarAssetClient::new(&j.env, &j.token.address).mint(&j.admin, &enorme);
+    j.rocket.depositar_banca(&j.admin, &enorme);
+    let p = jugador(&j, 100);
+    assert_eq!(
+        j.rocket.try_cargar(&p, &XLM, &200, &false),
+        Err(Ok(err(Error::Desborde)))
+    );
+    assert_eq!(
+        j.rocket.try_apuesta_max(&200),
+        Err(Ok(err(Error::Desborde)))
+    );
 }
 
 #[test]

@@ -55,9 +55,9 @@ pub fn explosion_desde(r: u64, ventaja_pct: u32) -> u32 {
     }
 }
 
-/// Premio si gana, apuesta × salida.
-pub fn pago(apuesta: i128, salida_x100: u32) -> i128 {
-    apuesta.checked_mul(salida_x100 as i128).expect("overflow") / 100
+/// Premio si gana, apuesta × salida. `None` si la cuenta no entra en un i128.
+pub fn pago(apuesta: i128, salida_x100: u32) -> Option<i128> {
+    Some(apuesta.checked_mul(salida_x100 as i128)? / 100)
 }
 
 /// Cuánto de una pérdida pasa a la tesorería. Es lo que deja la banca por encima
@@ -73,10 +73,12 @@ pub fn ganancia_de(perdido: i128, banca: i128, reserva: i128) -> i128 {
     }
 }
 
-/// Apuesta máxima que la banca puede cubrir para una salida dada.
-pub fn apuesta_max_por_banca(banca: i128, salida_x100: u32) -> i128 {
-    let tope_pago = banca * TOPE_BANCA_PCT / 100;
-    tope_pago * 100 / salida_x100 as i128
+/// Apuesta máxima que la banca puede cubrir para una salida dada. `None` si la
+/// cuenta no entra en un i128.
+pub fn apuesta_max_por_banca(banca: i128, salida_x100: u32) -> Option<i128> {
+    // tope de pago = banca × 5 %, y apuesta = tope × 100 / salida. Los dos 100 se
+    // cancelan, así no se divide antes de multiplicar ni se pierde precisión.
+    Some(banca.checked_mul(TOPE_BANCA_PCT)? / salida_x100 as i128)
 }
 
 /// Inserta o mejora al jugador en el Top 10 (ordenado de mayor a menor racha).
